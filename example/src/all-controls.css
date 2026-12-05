@@ -1,0 +1,120 @@
+body {
+  margin: 0;
+}
+
+.all {
+  --page: #f6f5f2;
+  --ink: #1b1b1b;
+  --muted: #6b6b6b;
+  --surface: #ffffff;
+  min-height: 100vh;
+  box-sizing: border-box;
+  padding: 32px 340px 360px 32px;
+  background: var(--page);
+  color: var(--ink);
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, 'Inter', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.all[data-theme='dark'] {
+  --page: #131313;
+  --ink: #f2f2f2;
+  --muted: #9a9a9a;
+  --surface: #1f1f1f;
+}
+
+.all header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.all h1 {
+  margin: 0;
+  font-size: 22px;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.all header button {
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.all-stage {
+  display: flex;
+  align-items: center;
+  gap: 48px;
+  min-height: 280px;
+}
+
+.all-card {
+  width: 300px;
+  padding: 16px;
+  border: 2px solid;
+  background: var(--surface);
+  transform-origin: center;
+}
+
+.all-card p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+
+.all-cover {
+  width: 100%;
+  max-width: 120px;
+  aspect-ratio: 1;
+  object-fit: cover;
+  outline: 1px solid rgba(0, 0, 0, 0.1);
+  outline-offset: -1px;
+}
+
+.all-settle {
+  height: 4px;
+  margin-top: 14px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  overflow: hidden;
+}
+
+.all-settle span {
+  display: block;
+  height: 100%;
+}
+
+.all-dots {
+  display: flex;
+  align-items: center;
+  gap: 90px;
+  padding-left: 60px;
+}
+
+.all-dot {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+}
+
+.all-dot-ring {
+  box-sizing: border-box;
+  border: 3px solid;
+}
+
+.all-values {
+  margin: 24px 0 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  color: var(--muted);
+  font: 12px/1.5 ui-monospace, 'SF Mono', Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  white-space: pre-wrap;
+}
