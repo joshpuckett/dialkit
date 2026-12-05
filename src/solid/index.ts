@@ -18,35 +18,37 @@ export type {
   TimelinePropStepConfig,
   TimelineStepConfig,
   TimelineStepValues,
-} from '../timeline';
+} from '../vanilla/index';
 
 // Root component
-export { DialRoot } from './components/DialRoot';
-export type { DialPosition, DialMode, DialTheme } from './components/DialRoot';
-export type { DialVersions } from '../versions/gallery';
-export { DialTimeline } from './components/Timeline/DialTimeline';
-export type { DialTimelineProps } from './components/Timeline/DialTimeline';
+export { DialRoot } from './DialRoot';
+export type { DialPosition, DialMode, DialTheme } from './DialRoot';
+export type { DialVersions } from '../vanilla/index';
+export { DialTimeline } from './DialTimeline';
+export type { DialTimelineProps } from './DialTimeline';
 
 // Component exports
-export { Slider } from './components/Slider';
-export { Toggle } from './components/Toggle';
-export { Folder } from './components/Folder';
-export { RootPanel } from './components/RootPanel';
-export { ButtonGroup } from './components/ButtonGroup';
-export { SpringControl } from './components/SpringControl';
-export { SpringVisualization } from './components/SpringVisualization';
-export { TransitionControl } from './components/TransitionControl';
-export { EasingVisualization } from './components/EasingVisualization';
-export { TextControl } from './components/TextControl';
-export { SelectControl } from './components/SelectControl';
-export { ColorControl } from './components/ColorControl';
-export { ImageControl } from './components/ImageControl';
-export { DialPad } from './components/DialPad';
-export type { DialPadProps } from '../dial-pad-control';
-export { PresetManager } from './components/PresetManager';
-export { VersionGallery } from './components/VersionGallery';
-export { ShortcutsMenu } from './components/ShortcutsMenu';
-export { ControlRenderer } from './components/ControlRenderer';
+export {
+  Slider,
+  Toggle,
+  Folder,
+  RootPanel,
+  ButtonGroup,
+  SpringControl,
+  SpringVisualization,
+  TransitionControl,
+  EasingVisualization,
+  TextControl,
+  SelectControl,
+  ColorControl,
+  ImageControl,
+  DialPad,
+  PresetManager,
+  VersionGallery,
+  ShortcutsMenu,
+  ControlRenderer,
+} from './controls';
+export type { DialPadProps } from '../vanilla/index';
 
 // Store exports
 export { DialStore } from '../store/DialStore';

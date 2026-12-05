@@ -31,3 +31,8 @@ export type { TimelineMeta, TimelineClipMeta, TimelineClipTrackMeta, TimelineTra
 export type { TimelineClipConfig, TimelineClipCss, TimelineClipLoop, TimelineConfig, TimelineClipValues, TimelineGroupConfig, TimelineGroupValues, TimelinePropConfig, TimelinePropStepConfig, TimelineStepConfig, TimelineStepValues, DialTimelineValues } from '../timeline';
 export { createDialTimelineRoot, DialTimeline, mountTimelineToggleButton } from './DialTimeline';
 export type { DialTimelineHandle, DialTimelineOptions, DialTimelineProps } from './DialTimeline';
+// For adapters that publish the active shortcut (Svelte's SHORTCUT_CTX) or the easing presets (Svelte's EasingVisualization).
+export { subscribeShortcut } from './shortcuts';
+export type { ActiveShortcut } from './shortcuts';
+export { easingPresets } from '../easing-geometry';
+export type { Mounted } from './dom';

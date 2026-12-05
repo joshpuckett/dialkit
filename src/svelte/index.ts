@@ -22,8 +22,7 @@ export type {
 
 // Root component
 export { default as DialRoot } from './components/DialRoot.svelte';
-export type { DialPosition, DialMode, DialTheme } from './components/DialRoot.svelte';
-export type { DialVersions } from '../version-gallery';
+export type { DialPosition, DialMode, DialTheme, DialVersions } from 'dialkit/vanilla';
 
 // Shortcut components
 export { default as ShortcutListener } from './components/ShortcutListener.svelte';
@@ -45,10 +44,10 @@ export { default as SelectControl } from './components/SelectControl.svelte';
 export { default as ColorControl } from './components/ColorControl.svelte';
 export { default as ImageControl } from './components/ImageControl.svelte';
 export { default as DialPad } from './components/DialPad.svelte';
-export type { DialPadProps } from '../dial-pad-control';
+export type { DialPadProps } from 'dialkit/vanilla';
 export { default as PresetManager } from './components/PresetManager.svelte';
 export { default as VersionGallery } from './components/VersionGallery.svelte';
-export { default as DialTimeline } from './components/Timeline/DialTimeline.svelte';
+export { default as DialTimeline } from './components/DialTimeline.svelte';
 
 // Store exports (via dialkit/store subpath — svelte-package doesn't bundle, so relative paths to src/store would break in dist)
 export { DialStore } from 'dialkit/store';

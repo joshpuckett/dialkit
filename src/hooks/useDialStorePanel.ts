@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useId, useRef, useSyncExternalStore } from 'react';
-import { DialStore } from '../store/DialStore';
-import type { DialConfig, DialKitPersistOptions, DialValue, ShortcutConfig } from '../store/DialStore';
+import { useEffect, useId, useMemo, useRef } from 'react';
+import { createPanelBinding } from '../store/DialStore';
+import type { DialConfig, DialKitPersistOptions, PanelBinding, ShortcutConfig } from '../store/DialStore';
 
 export interface UseDialStorePanelOptions {
   id?: string;
   defaultCollapsed?: boolean;
   persist?: DialKitPersistOptions;
   shortcuts?: Record<string, ShortcutConfig>;
+  onAction?: (action: string) => void;
   kind?: 'timeline';
 }
 
@@ -21,70 +22,59 @@ export function useSerialized(value: unknown): string {
   return ref.current.text;
 }
 
-// The DialStore panel lifecycle shared by useDialKit and useDialTimeline:
-// stable panel id, register on mount / unregister on unmount, push structure
-// changes on config edits, and subscribe to the flat value snapshot.
-// Fixes to StrictMode/HMR behavior belong here so every panel-backed hook
-// gets them.
-export function useDialStorePanel(
+// The DialStore panel lifecycle shared by useDialKit and useDialTimeline, as
+// React says it: one binding per panel id, staged during render, registered
+// while mounted, and told about structure changes after each commit. The
+// binding owns everything else (see store/binding.ts), so fixes to StrictMode
+// or HMR behavior belong there and every adapter gets them.
+export function useDialStorePanel<T extends DialConfig>(
   name: string,
-  config: DialConfig,
+  config: T,
   options: UseDialStorePanelOptions = {}
-): { panelId: string; flatValues: Record<string, DialValue>; serializedConfig: string } {
+): PanelBinding<T> {
   const instanceId = useId();
-  const hasStableId = options.id !== undefined;
   // Not derived from the name: renaming a panel must not discard its tuned values.
-  const panelId = options.id ?? `dialkit-${instanceId}`;
-  // 2.1's generated id, so data it saved for a panel without an id still loads.
-  const legacyId = `${name}-${instanceId}`;
+  const id = options.id ?? `dialkit-${instanceId}`;
+  const retainOnUnmount = options.id !== undefined;
+  const { kind } = options;
 
-  const configRef = useRef(config);
-  configRef.current = config;
-  const optionsRef = useRef(options);
-  optionsRef.current = options;
-
-  const serializedConfig = useSerialized(config);
-  const serializedShortcuts = useSerialized(options.shortcuts);
-  const serializedPersist = useSerialized(options.persist);
-
-  // Register on mount
-  useEffect(() => {
-    DialStore.registerPanel(panelId, name, configRef.current, optionsRef.current.shortcuts, {
-      retainOnUnmount: hasStableId,
-      legacyId,
-      persist: optionsRef.current.persist,
-      defaultCollapsed: optionsRef.current.defaultCollapsed,
-      kind: optionsRef.current.kind,
-    });
-    return () => DialStore.unregisterPanel(panelId);
+  const binding = useMemo(
+    () => createPanelBinding<T>({
+      id,
+      retainOnUnmount,
+      name,
+      config,
+      kind,
+      // 2.1's generated id, so data it saved for a panel without an id still loads.
+      legacyId: (current) => `${current}-${instanceId}`,
+    }),
+    // The binding hears of every later name, config and option through stage().
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasStableId, panelId]);
-
-  // Push structure changes without re-registering
-  const mountedRef = useRef(false);
-  useEffect(() => {
-    if (!mountedRef.current) {
-      mountedRef.current = true;
-      return;
-    }
-    DialStore.updatePanel(panelId, name, configRef.current, optionsRef.current.shortcuts, {
-      retainOnUnmount: hasStableId,
-      legacyId,
-      persist: optionsRef.current.persist,
-      defaultCollapsed: optionsRef.current.defaultCollapsed,
-      kind: optionsRef.current.kind,
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasStableId, panelId, name, serializedConfig, serializedShortcuts, serializedPersist]);
-
-  const subscribe = useCallback(
-    (callback: () => void) => DialStore.subscribe(panelId, callback),
-    [panelId]
+    [id, retainOnUnmount, kind, instanceId]
   );
-  const getSnapshot = useCallback(() => DialStore.getValues(panelId), [panelId]);
 
-  // DialStore.getValues returns a stable empty object when panel is not registered.
-  const flatValues = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  // Render-safe: records only, so values resolve against this render's config.
+  binding.stage({
+    name,
+    config,
+    options: {
+      defaultCollapsed: options.defaultCollapsed,
+      persist: options.persist,
+      shortcuts: options.shortcuts,
+      onAction: options.onAction,
+    },
+  });
 
-  return { panelId, flatValues, serializedConfig };
+  useEffect(() => {
+    binding.connect();
+    return () => binding.disconnect();
+  }, [binding]);
+
+  // Push structure changes without re-registering. The binding compares what
+  // it last told the store, so an unchanged render costs nothing.
+  useEffect(() => {
+    binding.update();
+  });
+
+  return binding;
 }

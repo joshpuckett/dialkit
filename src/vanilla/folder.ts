@@ -24,6 +24,11 @@ export interface FolderProps {
 /** Lets a new folder take over the body of the one it replaces, so what is inside keeps its DOM and state. */
 export interface FolderAdoption {
   body?: HTMLElement;
+  /**
+   * The host becomes the folder element instead of holding it, so folders a framework
+   * renders side by side are true siblings and share dividers. Not for the root panel.
+   */
+  host?: boolean;
 }
 
 const FOLD_SPRING = { visualDuration: 0.35, bounce: 0.1 };
@@ -41,7 +46,12 @@ export function mountFolder(host: HTMLElement, initial: FolderProps, adopt: Fold
   const inline = isRoot && !!props.inline;
   let open = props.open ?? props.defaultOpen ?? true;
 
-  const folder = element('div', `dialkit-folder${isRoot ? ' dialkit-folder-root' : isSection ? ' dialkit-folder-section' : ''}`);
+  const folderClass = `dialkit-folder${isRoot ? ' dialkit-folder-root' : isSection ? ' dialkit-folder-section' : ''}`;
+  // What an adopted host looked like, to hand it back unchanged.
+  const adopted = adopt.host && !isRoot ? { className: host.className, style: host.getAttribute('style') } : null;
+  const folder = adopted ? host : element('div', folderClass);
+  if (adopted)
+    host.classList.add(...folderClass.split(' '));
   const header = element('div', `dialkit-folder-header${isRoot ? ' dialkit-panel-header' : ''}`);
   const top = element('div', 'dialkit-folder-header-top');
   const titleRow = element('div', 'dialkit-folder-title-row');
@@ -61,7 +71,6 @@ export function mountFolder(host: HTMLElement, initial: FolderProps, adopt: Fold
   if (!inline)
     top.append(glyph);
   const toolbar = element('div', isRoot ? 'dialkit-panel-toolbar' : 'dialkit-panel-section-toolbar');
-  toolbar.addEventListener('click', event => event.stopPropagation());
   header.append(top);
   if (isSection) {
     const toolbarClip = element('div', 'dialkit-panel-section-toolbar-clip');
@@ -80,7 +89,8 @@ export function mountFolder(host: HTMLElement, initial: FolderProps, adopt: Fold
     node.tabIndex = -1;
     node.append(folder);
   }
-  host.append(node);
+  if (!adopted)
+    host.append(node);
   // Adopted once this folder is in the document, so the move can keep focus inside the body.
   if (adopt.body)
     placeNode(content, body);
@@ -167,11 +177,19 @@ export function mountFolder(host: HTMLElement, initial: FolderProps, adopt: Fold
   const toggle = () => {
     if (inline)
       return;
-    open = !open;
-    showOpen(true);
-    props.onOpenChange?.(open);
+    const next = !open;
+    // A folder given `open` is its owner's: it asks, and shows what `update` brings back.
+    if (props.open === undefined) {
+      open = next;
+      showOpen(true);
+    }
+    props.onOpenChange?.(next);
   };
   header.addEventListener('click', event => {
+    // The toolbar's buttons are not the header. Their clicks pass untouched, so a
+    // framework that hears events further up still gets them.
+    if (toolbar.contains(event.target as Node))
+      return;
     // The collapsed bubble's own click handler must not toggle a second time.
     event.stopPropagation();
     toggle();
@@ -227,7 +245,18 @@ export function mountFolder(host: HTMLElement, initial: FolderProps, adopt: Fold
       press.stop();
       stopHeader?.();
       sectionTransition?.destroy();
-      node.remove();
+      if (!adopted) {
+        node.remove();
+        return;
+      }
+      header.remove();
+      content.remove();
+      host.className = adopted.className;
+      if (adopted.style === null)
+        host.removeAttribute('style');
+      else
+        host.setAttribute('style', adopted.style);
+      delete host.dataset.open;
     },
   };
 }

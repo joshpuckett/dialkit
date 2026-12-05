@@ -1,5 +1,5 @@
 import { untrack } from 'svelte';
-import { DialStore, flattenDialValueUpdates, isLeafConfigValue, resolveDialValues } from 'dialkit/store';
+import { createPanelBinding, isLeafConfigValue } from 'dialkit/store';
 import type {
   DialConfig,
   DialKitPersistOptions,
@@ -44,75 +44,54 @@ export function createDialKitController<T extends DialConfig>(
   config: T,
   options?: CreateDialOptions
 ): DialKitController<T> {
-  const hasStableId = options?.id !== undefined;
   // Not derived from the name: renaming a panel must not discard its tuned values.
-  const panelId = options?.id ?? `dialkit-${++dialKitInstance}`;
-  // 2.1's generated id, so data it saved for a panel without an id still loads.
-  const legacyId = `${name}-${dialKitInstance}`;
-  // Listeners can run inside someone else's effect, which must not pick up these reads.
-  const resolve = () => untrack(() => resolveDialValues(config, DialStore.getValues(panelId)));
-  const panelOptions = () => ({
-    retainOnUnmount: hasStableId,
+  const id = options?.id ?? `dialkit-${++dialKitInstance}`;
+  const binding = createPanelBinding<T>({
+    id,
+    retainOnUnmount: options?.id !== undefined,
     adoptByName: true,
-    legacyId,
-    persist: options?.persist,
-    defaultCollapsed: options?.defaultCollapsed,
+    // 2.1's generated id, so data it saved for a panel without an id still loads.
+    legacyId: `${name}-${dialKitInstance}`,
+    name,
+    config,
+    options,
+  });
+  // The binding reads the config, which may be `$state`: whoever calls must not pick up those reads.
+  const read = () => untrack(binding.getValues);
+
+  let values = $state.raw(read());
+
+  // A config or options held in `$state` can be edited in place; their JSON says when.
+  const signature = $derived(JSON.stringify([config, options?.shortcuts, options?.persist]));
+
+  // Declared before the effect that connects, so its first run finds the binding
+  // disconnected and tells the store nothing: connecting registers that same state.
+  $effect(() => {
+    void signature;
+    untrack(() => binding.update({ config, options }, { force: true }));
+    values = read();
   });
 
-  let values = $state<ResolvedValues<T>>(resolve());
-
-  const serializedConfig = $derived(JSON.stringify(config));
-  const serializedShortcuts = $derived(JSON.stringify(options?.shortcuts));
-  const serializedPersist = $derived(JSON.stringify(options?.persist));
-
   $effect(() => {
-    untrack(() => DialStore.registerPanel(panelId, name, config, options?.shortcuts, panelOptions()));
-    values = resolve();
-
-    const unsubValues = DialStore.subscribe(panelId, () => {
-      values = resolve();
+    untrack(binding.connect);
+    values = read();
+    const stop = binding.subscribe(() => {
+      values = read();
     });
-    const unsubActions = DialStore.subscribeActions(panelId, (action) => {
-      options?.onAction?.(action);
-    });
-
     return () => {
-      unsubValues();
-      unsubActions();
-      DialStore.unregisterPanel(panelId);
+      stop();
+      binding.disconnect();
     };
-  });
-
-  // Push changes without re-registering. The first run only records the
-  // dependencies: the effect above has just registered this same state.
-  let registered = false;
-  $effect(() => {
-    void serializedConfig;
-    void serializedShortcuts;
-    void serializedPersist;
-    if (!registered) {
-      registered = true;
-      return;
-    }
-    untrack(() => DialStore.updatePanel(panelId, name, config, options?.shortcuts, panelOptions()));
   });
 
   return {
     values: reactiveValues(config, () => values) as DialKitValues<ResolvedValues<T>>,
-    setOpen(open) { DialStore.setPanelOpen(panelId, open); },
-    getOpen() { return DialStore.getPanelOpen(panelId); },
-    setValue(path, value) {
-      DialStore.updateValue(panelId, path, value);
-    },
-    setValues(nextValues) {
-      DialStore.updateValues(panelId, flattenDialValueUpdates(config, nextValues));
-    },
-    resetValues() {
-      DialStore.resetValues(panelId);
-    },
-    getValues() {
-      return resolve();
-    },
+    setOpen: binding.setOpen,
+    getOpen: binding.getOpen,
+    setValue: binding.setValue,
+    setValues: binding.setValues,
+    resetValues: binding.resetValues,
+    getValues: read,
   };
 }
 

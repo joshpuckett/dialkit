@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { DialStore, flattenDialValueUpdates, resolveDialValues } from '../store/DialStore';
+import { useMemo, useSyncExternalStore } from 'react';
 import type {
   DialConfig,
   DialKitPersistOptions,
@@ -41,67 +40,28 @@ export function useDialKitController<T extends DialConfig>(
   config: T,
   options?: UseDialOptions
 ): DialKitController<T> {
-  const { panelId, flatValues, serializedConfig } = useDialStorePanel(name, config, {
+  const binding = useDialStorePanel(name, config, {
     id: options?.id,
     persist: options?.persist,
     defaultCollapsed: options?.defaultCollapsed,
     shortcuts: options?.shortcuts,
+    onAction: options?.onAction,
   });
 
-  const configRef = useRef(config);
-  configRef.current = config;
-  const onActionRef = useRef(options?.onAction);
-  onActionRef.current = options?.onAction;
+  // The same object until the store publishes a new snapshot or the config changes.
+  const values = useSyncExternalStore(binding.subscribe, binding.getValues, binding.getValues);
 
-  // Subscribe to action events
-  useEffect(() => {
-    return DialStore.subscribeActions(panelId, (action) => {
-      onActionRef.current?.(action);
-    });
-  }, [panelId]);
-
-  const values = useMemo(
-    () => resolveDialValues(configRef.current, flatValues),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [flatValues, serializedConfig]
-  );
-
-  const setValue = useCallback(
-    (path: string, value: DialValue) => {
-      DialStore.updateValue(panelId, path, value);
-    },
-    [panelId]
-  );
-
-  const setValues = useCallback(
-    (nextValues: DialKitValueUpdates<T>) => {
-      DialStore.updateValues(panelId, flattenDialValueUpdates(configRef.current, nextValues));
-    },
-    [panelId]
-  );
-
-  const resetValues = useCallback(() => {
-    DialStore.resetValues(panelId);
-  }, [panelId]);
-
-  const getValues = useCallback(
-    () => resolveDialValues(configRef.current, DialStore.getValues(panelId)),
-    [panelId]
-  );
-
-  const setOpen = useCallback((open: boolean) => DialStore.setPanelOpen(panelId, open), [panelId]);
-  const getOpen = useCallback(() => DialStore.getPanelOpen(panelId), [panelId]);
-
+  // The binding's methods are its own for as long as the panel id stands.
   return useMemo(
     () => ({
       values,
-      setValue,
-      setValues,
-      resetValues,
-      getValues,
-      setOpen,
-      getOpen,
+      setValue: binding.setValue,
+      setValues: binding.setValues,
+      resetValues: binding.resetValues,
+      getValues: binding.getValues,
+      setOpen: binding.setOpen,
+      getOpen: binding.getOpen,
     }),
-    [getValues, getOpen, setOpen, resetValues, setValue, setValues, values]
+    [binding, values]
   );
 }

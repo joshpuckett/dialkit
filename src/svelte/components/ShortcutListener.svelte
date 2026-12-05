@@ -10,7 +10,7 @@
 <script lang="ts">
   import { setContext } from 'svelte';
   import type { Snippet } from 'svelte';
-  import { mountShortcutListener, subscribeShortcut } from '../../shortcut-utils';
+  import { mountShortcutListener, subscribeShortcut } from 'dialkit/vanilla';
 
   let { children } = $props<{ children?: Snippet }>();
 

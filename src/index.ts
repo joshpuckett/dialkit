@@ -5,7 +5,7 @@ export type { DialKitController, UseDialOptions } from './hooks/useDialKit';
 // Root component (user mounts once)
 export { DialRoot } from './components/DialRoot';
 export type { DialPosition, DialMode, DialTheme } from './components/DialRoot';
-export type { DialVersions } from './versions/gallery';
+export type { DialVersions } from './vanilla';
 
 // Timeline (prototype)
 export { useDialTimeline } from './hooks/useDialTimeline';
@@ -24,8 +24,8 @@ export type {
   DialTimelineValues,
   UseDialTimelineOptions,
 } from './hooks/useDialTimeline';
-export { DialTimeline } from './components/Timeline/DialTimeline';
-export type { DialTimelineProps } from './components/Timeline/DialTimeline';
+export { DialTimeline } from './components/DialTimeline';
+export type { DialTimelineProps } from './components/DialTimeline';
 export { formatClock } from './timeline-core';
 export { TimelineStore } from './store/TimelineStore';
 export type {
@@ -36,24 +36,26 @@ export type {
 } from './store/TimelineStore';
 
 // Individual components (for advanced usage)
-export { ControlRenderer } from './components/ControlRenderer';
-export { Slider } from './components/Slider';
-export { Toggle } from './components/Toggle';
+export {
+  ControlRenderer,
+  Slider,
+  Toggle,
+  ButtonGroup,
+  SpringControl,
+  SpringVisualization,
+  TransitionControl,
+  EasingVisualization,
+  TextControl,
+  SelectControl,
+  ColorControl,
+  ImageControl,
+  DialPad,
+  PresetManager,
+  VersionGallery,
+  ShortcutsMenu,
+} from './components/controls';
 export { Folder } from './components/Folder';
-export { ButtonGroup } from './components/ButtonGroup';
-export { SpringControl } from './components/SpringControl';
-export { SpringVisualization } from './components/SpringVisualization';
-export { TransitionControl } from './components/TransitionControl';
-export { EasingVisualization } from './components/EasingVisualization';
-export { TextControl } from './components/TextControl';
-export { SelectControl } from './components/SelectControl';
-export { ColorControl } from './components/ColorControl';
-export { ImageControl } from './components/ImageControl';
-export { DialPad } from './components/DialPad';
-export type { DialPadProps } from './dial-pad-control';
-export { PresetManager } from './components/PresetManager';
-export { VersionGallery } from './components/VersionGallery';
-export { ShortcutsMenu } from './components/ShortcutsMenu';
+export type { DialPadProps } from './vanilla';
 
 // Store (for advanced usage)
 export { DialStore } from './store/DialStore';

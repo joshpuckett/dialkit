@@ -1,14 +1,8 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { mountColorControl, type ColorControlProps } from '../../color-control';
-  let { label, value, onChange }: ColorControlProps = $props();
-  let host: HTMLDivElement;
-  let control: ReturnType<typeof mountColorControl> | undefined;
-  onMount(() => {
-    control = mountColorControl(host, { label, value, onChange });
-    return () => control?.destroy();
-  });
-  $effect(() => { const next = { label, value, onChange }; control?.update(next); });
+  import { mountColorControl, type ColorControlProps } from 'dialkit/vanilla';
+  import { island, plain } from '../island';
+
+  let props: ColorControlProps = $props();
 </script>
 
-<div bind:this={host} class="dialkit-color-host"></div>
+<div class="dialkit-color-host" style="display: contents" use:island={[mountColorControl, plain({ ...props })]}></div>

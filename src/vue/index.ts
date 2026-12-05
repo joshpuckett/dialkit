@@ -21,29 +21,31 @@ export type { DialKitDirectiveOptions, DialKitDirectiveValue } from './directive
 
 export { DialRoot } from './components/DialRoot';
 export type { DialPosition, DialMode, DialTheme } from './components/DialRoot';
-export type { DialVersions } from '../versions/gallery';
+export type { DialVersions } from '../vanilla/index';
 export { DialTimeline } from './components/Timeline/DialTimeline';
 
 export { ShortcutListener, useShortcutContext, ShortcutKey } from './components/ShortcutListener';
 export type { ShortcutState } from './components/ShortcutListener';
-export { ShortcutsMenu } from './components/ShortcutsMenu';
 
-export { Slider } from './components/Slider';
-export { Toggle } from './components/Toggle';
 export { Folder } from './components/Folder';
-export { ButtonGroup } from './components/ButtonGroup';
-export { SpringControl } from './components/SpringControl';
-export { SpringVisualization } from './components/SpringVisualization';
-export { TransitionControl } from './components/TransitionControl';
-export { EasingVisualization } from './components/EasingVisualization';
-export { TextControl } from './components/TextControl';
-export { SelectControl } from './components/SelectControl';
-export { ColorControl } from './components/ColorControl';
-export { ImageControl } from './components/ImageControl';
-export { DialPad } from './components/DialPad';
-export { PresetManager } from './components/PresetManager';
-export { VersionGallery } from './components/VersionGallery';
-export { ControlRenderer } from './components/ControlRenderer';
+export {
+  Slider,
+  Toggle,
+  ButtonGroup,
+  SpringControl,
+  SpringVisualization,
+  TransitionControl,
+  EasingVisualization,
+  TextControl,
+  SelectControl,
+  ColorControl,
+  ImageControl,
+  DialPad,
+  PresetManager,
+  ShortcutsMenu,
+  VersionGallery,
+  ControlRenderer,
+} from './components/controls';
 
 export { DialStore } from '../store/DialStore';
 export type {

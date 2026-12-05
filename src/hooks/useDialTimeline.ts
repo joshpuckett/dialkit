@@ -38,11 +38,13 @@ export function useDialTimeline<T extends TimelineConfig>(
 
   // Clip values live in DialStore under the timeline's panel id, so presets,
   // persistence, reset, and copy all work on timing data for free.
-  const { panelId, flatValues } = useDialStorePanel(name, parsed.dialConfig, {
+  const binding = useDialStorePanel(name, parsed.dialConfig, {
     id: options?.id,
     persist: options?.persist,
     kind: 'timeline',
   });
+  const panelId = binding.id;
+  const flatValues = useSyncExternalStore(binding.subscribe, binding.getFlatValues, binding.getFlatValues);
 
   // Edit-time pass: resolve all stored values and let live, emergent durations
   // (notably physics springs) extend the authored timeline window. This only

@@ -1,27 +1,8 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
-  import { mountVersionGallery } from '../../version-gallery';
+  import { mountVersionGallery, type VersionGalleryProps } from 'dialkit/vanilla';
+  import { island, plain } from '../island';
 
-  // Mounts the shared version gallery (see versions/gallery.ts).
-  let { panelId, theme } = $props<{
-    panelId: string;
-    theme?: 'light' | 'dark' | 'system';
-  }>();
-
-  let host: HTMLDivElement;
-  let gallery: ReturnType<typeof mountVersionGallery> | undefined;
-
-  $effect(() => {
-    gallery = mountVersionGallery(host, untrack(() => ({ panelId, theme })));
-    return () => {
-      gallery?.destroy();
-      gallery = undefined;
-    };
-  });
-
-  $effect(() => {
-    gallery?.update({ panelId, theme });
-  });
+  let props: VersionGalleryProps = $props();
 </script>
 
-<div bind:this={host} class="dialkit-versions-host"></div>
+<div class="dialkit-versions-host" style="display: contents" use:island={[mountVersionGallery, plain({ ...props })]}></div>

@@ -1,5 +1,5 @@
 import { defineComponent, inject, onMounted, onUnmounted, provide, ref, type InjectionKey, type Ref } from 'vue';
-import { mountShortcutListener, subscribeShortcut } from '../../shortcut-utils';
+import { mountShortcutListener, subscribeShortcut } from '../../vanilla/index';
 
 export interface ShortcutState {
   activePanelId: Ref<string | null>;
@@ -15,6 +15,10 @@ export function useShortcutContext(): ShortcutState {
   });
 }
 
+/**
+ * For controls used on their own: installs the keyboard shortcuts and provides which one
+ * is held. `DialRoot` needs neither, since the panel it mounts does both itself.
+ */
 export const ShortcutListener = defineComponent({
   name: 'DialKitShortcutListener',
   setup(_, { slots }) {

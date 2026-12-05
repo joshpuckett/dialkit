@@ -406,9 +406,10 @@ export function createDialRoot(initial: DialRootOptions = {}) {
     root.remove();
   }
 
-  warnVersionsMenu(options.versions);
-  if (enabled())
+  if (enabled()) {
+    warnVersionsMenu(options.versions);
     mount();
+  }
   return {
     element: root,
     /** Changes options in place: the panel keeps its DOM, its dragged position and its open state. */
@@ -417,7 +418,8 @@ export function createDialRoot(initial: DialRootOptions = {}) {
         return;
       const previous = options;
       options = { ...previous, ...next };
-      warnVersionsMenu(options.versions);
+      if (enabled())
+        warnVersionsMenu(options.versions);
       const theme = options.theme ?? 'system';
       if (root.dataset.theme !== theme) {
         root.dataset.theme = theme;

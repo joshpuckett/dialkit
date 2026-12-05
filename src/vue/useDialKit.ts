@@ -1,5 +1,5 @@
 import { computed, onMounted, onUnmounted, shallowRef, watch, type ComputedRef } from 'vue';
-import { DialStore, flattenDialValueUpdates, resolveDialValues } from '../store/DialStore';
+import { createPanelBinding, resolveDialValues } from '../store/DialStore';
 import type {
   DialConfig,
   DialKitPersistOptions,
@@ -42,78 +42,40 @@ export function useDialKitController<T extends DialConfig>(
   config: T,
   options?: UseDialOptions
 ): DialKitController<T> {
-  const hasStableId = options?.id !== undefined;
   // Not derived from the name: renaming a panel must not discard its tuned values.
-  const panelId = options?.id ?? `dialkit-panel-${++dialKitInstance}`;
+  const id = options?.id ?? `dialkit-panel-${++dialKitInstance}`;
   // 2.1's generated id, so data it saved for a panel without an id still loads.
   const legacyId = `${name}-${dialKitInstance}`;
-  const flatValues = shallowRef<Record<string, DialValue>>(DialStore.getValues(panelId));
-  let mounted = false;
-  const serializedConfig = computed(() => JSON.stringify(config));
-  const serializedShortcuts = computed(() => JSON.stringify(options?.shortcuts));
-  const serializedPersist = computed(() => JSON.stringify(options?.persist));
+  const binding = createPanelBinding({ id, retainOnUnmount: options?.id !== undefined, adoptByName: true, legacyId, name, config, options });
+  const flatValues = shallowRef(binding.getFlatValues());
+  const read = () => { flatValues.value = binding.getFlatValues(); };
+  let stop: (() => void) | undefined;
 
-  let unsubscribeValues: (() => void) | undefined;
-  let unsubscribeActions: (() => void) | undefined;
-
-  const register = () => {
-    DialStore.registerPanel(panelId, name, config, options?.shortcuts, {
-      retainOnUnmount: hasStableId,
-      adoptByName: true,
-      legacyId,
-      persist: options?.persist,
-      defaultCollapsed: options?.defaultCollapsed,
-    });
-    flatValues.value = DialStore.getValues(panelId);
-
-    unsubscribeValues = DialStore.subscribe(panelId, () => {
-      flatValues.value = DialStore.getValues(panelId);
-    });
-
-    unsubscribeActions = DialStore.subscribeActions(panelId, (action) => {
-      options?.onAction?.(action);
-    });
-  };
-
-  watch([serializedConfig, serializedShortcuts, serializedPersist], () => {
-    if (mounted) {
-      DialStore.updatePanel(panelId, name, config, options?.shortcuts, {
-        retainOnUnmount: hasStableId,
-        legacyId,
-        persist: options?.persist,
-        defaultCollapsed: options?.defaultCollapsed,
-      });
-      flatValues.value = DialStore.getValues(panelId);
-    }
+  // A reactive config or options object edited in place: the JSON is what tells.
+  watch(() => JSON.stringify([config, options?.shortcuts, options?.persist]), () => {
+    binding.update({}, { force: true });
+    read();
   });
 
-  onMounted(() => { register(); mounted = true; });
+  onMounted(() => {
+    binding.connect();
+    read();
+    stop = binding.subscribe(read);
+  });
 
   onUnmounted(() => {
-    if (!mounted) return;
-    mounted = false;
-    unsubscribeValues?.();
-    unsubscribeActions?.();
-    DialStore.unregisterPanel(panelId);
+    stop?.();
+    binding.disconnect();
   });
 
-  const values = computed(() => resolveDialValues(config, flatValues.value));
-
   return {
-    values,
-    setOpen(open) { DialStore.setPanelOpen(panelId, open); },
-    getOpen() { return DialStore.getPanelOpen(panelId); },
-    setValue(path, value) {
-      DialStore.updateValue(panelId, path, value);
-    },
-    setValues(nextValues) {
-      DialStore.updateValues(panelId, flattenDialValueUpdates(config, nextValues));
-    },
-    resetValues() {
-      DialStore.resetValues(panelId);
-    },
-    getValues() {
-      return resolveDialValues(config, DialStore.getValues(panelId));
-    },
+    // Resolved here, not by the binding, so a reactive config is tracked.
+    values: computed(() => resolveDialValues(config, flatValues.value)),
+    setOpen: binding.setOpen,
+    getOpen: binding.getOpen,
+    setValue: binding.setValue,
+    setValues: binding.setValues,
+    resetValues: binding.resetValues,
+    getValues: () => resolveDialValues(config, binding.getFlatValues()),
   };
 }

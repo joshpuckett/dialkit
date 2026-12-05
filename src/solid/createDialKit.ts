@@ -1,7 +1,7 @@
 import { createEffect, onCleanup, createUniqueId, untrack, type Accessor } from 'solid-js';
 import { isServer } from 'solid-js/web';
 import { createStore, reconcile } from 'solid-js/store';
-import { cloneDialValue, DialStore, flattenDialValueUpdates, resolveDialValues } from '../store/DialStore';
+import { cloneDialValue, createPanelBinding } from '../store/DialStore';
 import type {
   DialConfig,
   DialKitPersistOptions,
@@ -43,13 +43,29 @@ export function createDialKitController<T extends DialConfig>(
   options?: CreateDialOptions
 ): DialKitController<T> {
   const id = createUniqueId();
-  const hasStableId = options?.id !== undefined;
-  // Not derived from the name: renaming a panel must not discard its tuned values.
-  const panelId = options?.id ?? `dialkit-${id}`;
+  const currentName = () => (typeof name === 'function' ? name() : name);
+  // Read when the store is told, so options held in a store or changed in place are current.
+  const currentOptions = () => ({
+    defaultCollapsed: options?.defaultCollapsed,
+    persist: options?.persist,
+    shortcuts: options?.shortcuts,
+    onAction: (action: string) => options?.onAction?.(action),
+  });
+  const binding = createPanelBinding<T>({
+    // Not derived from the name: renaming a panel must not discard its tuned values.
+    id: options?.id ?? `dialkit-${id}`,
+    retainOnUnmount: options?.id !== undefined,
+    adoptByName: true,
+    // 2.1's generated id, so data it saved for a panel without an id still loads.
+    legacyId: (panelName) => `${panelName}-${id}`,
+    name: untrack(currentName),
+    config,
+    options: untrack(currentOptions),
+  });
 
   // reconcile mutates what the Solid store holds, so the store only ever gets
   // copies, never objects shared with the config or DialStore.
-  const readValues = () => cloneDialValue(resolveDialValues(config, DialStore.getValues(panelId)));
+  const readValues = () => cloneDialValue(binding.getValues());
 
   // Resolved values live in a store so consumers reading `values().someKey`
   // subscribe to that key alone; reconcile diffs each snapshot from the
@@ -57,61 +73,40 @@ export function createDialKitController<T extends DialConfig>(
   const [values, setValues] = createStore(readValues());
 
   if (!isServer) {
-    // Subscribe at setup so the notify fired by registerPanel syncs
+    // Subscribe at setup so the notify fired on connecting syncs
     // persisted/preset values into the store without a manual copy.
-    onCleanup(DialStore.subscribe(panelId, () => {
+    onCleanup(binding.subscribe(() => {
       setValues(reconcile(untrack(readValues)));
-    }));
-    onCleanup(DialStore.subscribeActions(panelId, (action) => {
-      options?.onAction?.(action);
     }));
   }
 
-  // Registration and updates share one effect, so the first run registers
-  // whatever the config is by then and nothing can reach updatePanel before it.
-  let registered = false;
+  // Connecting and updating share one effect, so the first run registers
+  // whatever the config is by then and nothing can update before it.
   let signature: string | undefined;
   createEffect(() => {
-    const currentName = typeof name === 'function' ? name() : name;
-    const next = JSON.stringify([currentName, config, options?.shortcuts, options?.persist]);
+    const nextName = currentName();
+    const next = JSON.stringify([nextName, config, options?.shortcuts, options?.persist]);
     if (next === signature) return;
     signature = next;
     untrack(() => {
-      const panelOptions = {
-        retainOnUnmount: hasStableId,
-        adoptByName: true,
-        // 2.1's generated id, so data it saved for a panel without an id still loads.
-        legacyId: `${currentName}-${id}`,
-        persist: options?.persist,
-        defaultCollapsed: options?.defaultCollapsed,
-      };
-      if (registered) {
-        DialStore.updatePanel(panelId, currentName, config, options?.shortcuts, panelOptions);
-      } else {
-        registered = true;
-        DialStore.registerPanel(panelId, currentName, config, options?.shortcuts, panelOptions);
+      const staged = { name: nextName, config, options: currentOptions() };
+      // Forced: a config changed in place is the same object the binding last saw.
+      if (binding.connected) binding.update(staged, { force: true });
+      else {
+        binding.stage(staged);
+        binding.connect();
       }
     });
   });
-  onCleanup(() => {
-    if (registered) DialStore.unregisterPanel(panelId);
-  });
+  onCleanup(() => binding.disconnect());
 
   return {
     values: () => values,
-    setOpen(open) { DialStore.setPanelOpen(panelId, open); },
-    getOpen() { return DialStore.getPanelOpen(panelId); },
-    setValue(path, value) {
-      DialStore.updateValue(panelId, path, value);
-    },
-    setValues(nextValues) {
-      DialStore.updateValues(panelId, flattenDialValueUpdates(config, nextValues));
-    },
-    resetValues() {
-      DialStore.resetValues(panelId);
-    },
-    getValues() {
-      return resolveDialValues(config, DialStore.getValues(panelId));
-    },
+    setOpen: binding.setOpen,
+    getOpen: binding.getOpen,
+    setValue: binding.setValue,
+    setValues: binding.setValues,
+    resetValues: binding.resetValues,
+    getValues: binding.getValues,
   };
 }

@@ -133,8 +133,6 @@
   },
   "peerDependencies": {
     "lit": ">=3.0.0",
-    "motion": ">=11.0.0",
-    "motion-v": ">=2.0.0",
     "react": ">=18.0.0",
     "react-dom": ">=18.0.0",
     "solid-js": ">=1.6.0",
@@ -144,9 +142,6 @@
   },
   "peerDependenciesMeta": {
     "lit": {
-      "optional": true
-    },
-    "motion-v": {
       "optional": true
     },
     "react": {
@@ -164,9 +159,6 @@
     "vue": {
       "optional": true
     },
-    "motion": {
-      "optional": true
-    },
     "vite": {
       "optional": true
     }
@@ -180,8 +172,6 @@
     "esbuild-plugin-solid": "^0.6.0",
     "lit": "^3.3.3",
     "magic-string": "^1.4.5",
-    "motion": "^12.0.0",
-    "motion-v": "^2.0.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "solid-js": "^1.9.0",

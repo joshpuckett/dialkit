@@ -1,16 +1,8 @@
 <script lang="ts">
-  export type ButtonAction = {
-    label: string;
-    onClick: () => void;
-  };
+  import { mountButtonGroup, type ButtonGroupProps } from 'dialkit/vanilla';
+  import { island, plain } from '../island';
 
-  let { buttons } = $props<{ buttons: ButtonAction[] }>();
+  let props: ButtonGroupProps = $props();
 </script>
 
-<div class="dialkit-button-group">
-  {#each buttons as button (button.label)}
-    <button class="dialkit-button" onclick={button.onClick}>
-      {button.label}
-    </button>
-  {/each}
-</div>
+<div class="dialkit-buttons-host" style="display: contents" use:island={[mountButtonGroup, plain({ ...props })]}></div>

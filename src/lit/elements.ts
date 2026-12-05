@@ -1,4 +1,4 @@
-import { ReactiveElement, type PropertyValues } from 'lit';
+import { ReactiveElement } from 'lit';
 import { createDialRoot, type DialMode, type DialPosition, type DialTheme } from '../vanilla/DialRoot';
 import { createDialTimelineRoot, type DialTimelineHandle } from '../vanilla/DialTimeline';
 import type { DialVersions } from '../versions/gallery';
@@ -46,6 +46,7 @@ export class DialRoot extends ReactiveElement {
   declare defaultOpen: boolean;
   declare productionEnabled: boolean;
   private root?: ReturnType<typeof createDialRoot>;
+  private readonly onOpenChange = (open: boolean) => emit(this, 'dialkit-open-change', { open });
 
   constructor() {
     super();
@@ -64,49 +65,45 @@ export class DialRoot extends ReactiveElement {
 
   connectedCallback() {
     super.connectedCallback();
-    // Re-insertion schedules no update, so remount here; the first mount happens in updated().
-    if (this.hasUpdated) this.mount();
+    // Re-insertion schedules no update, so mount here; the first mount happens in updated().
+    if (this.hasUpdated) this.sync();
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
-    this.unmount();
+    this.root?.destroy();
+    this.root = undefined;
   }
 
-  protected updated(changed: PropertyValues<this>) {
-    // A theme switch applies in place, so the panel keeps its open state and dragged position.
-    if (this.root && changed.size === 1 && changed.has('theme')) {
-      this.root.element.dataset.theme = this.theme;
-      return;
-    }
-    this.mount();
+  /** Every property applies in place, so the panel keeps its open state and dragged position. */
+  protected updated() {
+    this.sync();
   }
 
-  private mount() {
-    this.unmount();
+  private sync() {
     if (!this.isConnected) return;
     const inline = this.mode === 'inline';
     // Unknown elements default to display: inline.
     this.style.display = inline ? 'block' : 'contents';
-    if (!this.productionEnabled) return;
-    ensureDocumentStyles();
-    const tree = this.getRootNode();
-    if (inline && tree instanceof ShadowRoot) ensureShadowStyles(tree);
-    this.root = createDialRoot({
+    if (this.productionEnabled) {
+      ensureDocumentStyles();
+      const tree = this.getRootNode();
+      if (inline && tree instanceof ShadowRoot) ensureShadowStyles(tree);
+    }
+    else if (!this.root)
+      return;
+    const options = {
       position: this.position,
       mode: this.mode,
       theme: this.theme,
       versions: this.versions,
       defaultOpen: this.defaultOpen,
-      productionEnabled: true,
+      productionEnabled: this.productionEnabled,
       target: inline ? this : undefined,
-      onOpenChange: open => emit(this, 'dialkit-open-change', { open }),
-    });
-  }
-
-  private unmount() {
-    this.root?.destroy();
-    this.root = undefined;
+      onOpenChange: this.onOpenChange,
+    };
+    if (this.root) this.root.update(options);
+    else this.root = createDialRoot(options);
   }
 }
 
@@ -145,45 +142,38 @@ export class DialTimeline extends ReactiveElement {
 
   connectedCallback() {
     super.connectedCallback();
-    if (this.hasUpdated) this.mount();
+    if (this.hasUpdated) this.sync();
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
-    this.unmount();
+    this.dock?.destroy();
+    this.dock = undefined;
   }
 
-  protected updated(changed: PropertyValues<this>) {
-    if (this.dock && !changed.has('defaultVisible') && !changed.has('defaultOpen') && !changed.has('productionEnabled')) {
-      this.dock.update({ theme: this.theme, visible: this.visible, onVisibilityChange: this.onVisibilityChange });
-      return;
-    }
-    this.mount();
+  protected updated() {
+    this.sync();
   }
 
   setVisible(visible: boolean) {
     this.dock?.setVisible(visible);
   }
 
-  private mount() {
-    this.unmount();
+  private sync() {
     if (!this.isConnected) return;
     this.style.display = 'contents';
-    if (!this.productionEnabled) return;
-    ensureDocumentStyles();
-    this.dock = createDialTimelineRoot({
+    if (this.productionEnabled) ensureDocumentStyles();
+    else if (!this.dock) return;
+    const options = {
       theme: this.theme,
       visible: this.visible,
       defaultVisible: this.defaultVisible,
       defaultOpen: this.defaultOpen,
-      productionEnabled: true,
+      productionEnabled: this.productionEnabled,
       onVisibilityChange: this.onVisibilityChange,
-    });
-  }
-
-  private unmount() {
-    this.dock?.destroy();
-    this.dock = undefined;
+    };
+    if (this.dock) this.dock.update(options);
+    else this.dock = createDialTimelineRoot(options);
   }
 }
 

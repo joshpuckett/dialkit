@@ -12,10 +12,10 @@ Works with React, Solid, Svelte, Vue, Lit, and plain JavaScript, with no runtime
 
 | Adapter | Install | Import from | Requires |
 | --- | --- | --- | --- |
-| [React](#react) | `npm install dialkit motion` | `dialkit` | React 18+ |
-| [Solid](#solid) | `npm install dialkit motion` | `dialkit/solid` | Solid 1.6+ |
+| [React](#react) | `npm install dialkit` | `dialkit` | React 18+ |
+| [Solid](#solid) | `npm install dialkit` | `dialkit/solid` | Solid 1.6+ |
 | [Svelte](#svelte) | `npm install dialkit` | `dialkit/svelte` | Svelte 5.8+ |
-| [Vue](#vue) | `npm install dialkit motion motion-v` | `dialkit/vue` | Vue 3.3+ |
+| [Vue](#vue) | `npm install dialkit` | `dialkit/vue` | Vue 3.3+ |
 | [Lit](#lit) | `npm install dialkit lit` | `dialkit/lit` | Lit 3+ |
 | [Plain JavaScript](#plain-javascript) | `npm install dialkit` | `dialkit/vanilla` | — |
 

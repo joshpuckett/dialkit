@@ -102,7 +102,7 @@ export default defineConfig([
     dts: true,
     splitting: false,
     sourcemap: true,
-    external: ['react', 'react-dom', 'motion'],
+    external: ['react', 'react-dom'],
     esbuildOptions(options) {
       options.banner = {
         js: '"use client";',
@@ -123,7 +123,7 @@ export default defineConfig([
     },
     splitting: false,
     sourcemap: true,
-    external: ['solid-js', 'solid-js/web', 'solid-js/store', 'motion'],
+    external: ['solid-js', 'solid-js/web', 'solid-js/store'],
     tsconfig: 'tsconfig.solid.json',
     esbuildPlugins: [solidPlugin()],
   },
@@ -135,7 +135,7 @@ export default defineConfig([
     dts: true,
     splitting: false,
     sourcemap: true,
-    external: ['vue', 'motion-v'],
+    external: ['vue'],
     tsconfig: 'tsconfig.vue.json',
   },
   // Save changes, Node side. dist/host holds the source rewriter (with the parser bundled, so users
