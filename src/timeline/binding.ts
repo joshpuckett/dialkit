@@ -1,4 +1,4 @@
-import { createPanelBinding, DialStore } from '../store/DialStore';
+import { createPanelBinding } from '../store/DialStore';
 import type { DialConfig, DialValue } from '../store/DialStore';
 import { TimelineStore } from '../store/TimelineStore';
 import type { TimelineTransport } from '../store/TimelineStore';
@@ -197,16 +197,10 @@ export function createTimelineBinding<T extends TimelineConfig>(init: TimelineBi
       if (connected || disposed) return;
       connected = true;
       lastValues = undefined;
-      // A hot update can hand this id the clip values another one just released:
-      // the playback released with them comes along.
-      let adoptFrom: string | undefined;
-      const stopMoves = DialStore.subscribePanelMoves((from, to) => {
-        if (to === id) adoptFrom = from;
-      });
       panel.connect();
-      stopMoves();
       // After the panel, so the transport starts with the duration of the stored values.
-      TimelineStore.register(meta(), { autoplay: options.autoplay ?? true, adoptFrom });
+      // A timeline that mounts again always starts from zero, whatever values it kept.
+      TimelineStore.register(meta(), { autoplay: options.autoplay ?? true });
       stopValues = panel.subscribe(() => {
         // An edit can change the timeline's length: the transport hears of it here,
         // before anyone reads values that were compiled from the edit.
