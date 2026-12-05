@@ -1437,6 +1437,7 @@
 .dialkit-preset-dropdown {
   margin: 0;
   inset: auto;
+  box-sizing: border-box;
   overflow-y: auto;
   overscroll-behavior: contain;
   width: max-content;
@@ -2634,7 +2635,7 @@
   box-shadow: inset 0 -1px var(--dial-focus-ring);
 }
 .dialkit-color-css-input:focus-visible { outline: none; }
-.dialkit-shortcuts-dropdown { margin: 0; inset: auto; overflow-y: auto; }
+.dialkit-shortcuts-dropdown { margin: 0; inset: auto; box-sizing: border-box; overflow-y: auto; }
 @media (forced-colors: active) {
   .dialkit-root { --dial-focus-ring: Highlight; }
 }

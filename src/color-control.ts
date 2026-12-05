@@ -1,5 +1,6 @@
 import { clamp, colorFormat, colorToRgb, fitGamut, formatColor, maxChroma, parseColor, type Color } from './color';
-import { getDialKitPortalRoot, getDropdownPosition, observeDropdownPosition } from './dropdown-position';
+import { applyDropdownPosition, getDialKitPortalRoot, getDropdownPosition, observeDropdownPosition } from './dropdown-position';
+import { startPointerGesture, type StopGesture } from './pointer-gesture';
 import { handleSegmentKey } from './control-keyboard';
 import { eventWithin, getActiveElement, onFocusOutside } from './dom-root';
 
@@ -23,6 +24,9 @@ export function mountColorControl(host: HTMLElement, initial: ColorControlProps,
   let stopPosition: (() => void) | undefined;
   let paintFrame = 0;
   let updatePicker = () => {};
+  let stopGesture: StopGesture | null = null;
+  // The props last drawn, so an update that changes nothing writes nothing.
+  let drawn: { label?: string; value?: string } = {};
   const row = element('div', 'dialkit-color-control');
   const label = element('span', 'dialkit-color-label');
   const inputs = element('div', 'dialkit-color-inputs');
@@ -39,12 +43,17 @@ export function mountColorControl(host: HTMLElement, initial: ColorControlProps,
   if (inline) row.style.display = 'none';
 
   const render = () => {
-    label.textContent = props.label;
-    valueInput.setAttribute('aria-label', `${props.label} color value`);
-    if (getActiveElement(valueInput) !== valueInput) valueInput.value = props.value;
-    valueInput.title = props.value;
-    swatch.style.setProperty('--dial-color', props.value);
-    swatch.setAttribute('aria-label', `Pick ${props.label.toLowerCase()} color`);
+    if (drawn.label !== props.label) {
+      label.textContent = props.label;
+      valueInput.setAttribute('aria-label', `${props.label} color value`);
+      swatch.setAttribute('aria-label', `Pick ${props.label.toLowerCase()} color`);
+    }
+    if (getActiveElement(valueInput) !== valueInput && valueInput.value !== props.value) valueInput.value = props.value;
+    if (drawn.value !== props.value) {
+      valueInput.title = props.value;
+      swatch.style.setProperty('--dial-color', props.value);
+    }
+    drawn = { label: props.label, value: props.value };
     updatePicker();
   };
   const commit = (next: Color, nextFormat = format) => {
@@ -86,6 +95,7 @@ export function mountColorControl(host: HTMLElement, initial: ColorControlProps,
   });
 
   const close = (restoreFocus = false) => {
+    stopGesture?.(false);
     stopPosition?.();
     stopPosition = undefined;
     cancelAnimationFrame(paintFrame);
@@ -236,12 +246,26 @@ export function mountColorControl(host: HTMLElement, initial: ColorControlProps,
       commit({ ...color, l, c: saturation * maxChroma(l, color.h, planeSpace()) });
     };
     plane.addEventListener('pointerdown', e => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || stopGesture) return;
       e.preventDefault();
       plane.focus({ preventScroll: true });
-      plane.setPointerCapture(e.pointerId);
-      move(e);
+      const started = { color, format, saturation, value: props.value };
+      // Escape and a cancelled pointer put the starting colour back, as it was written.
+      stopGesture = startPointerGesture(e, plane, {
+        move,
+        end(cancelled) {
+          stopGesture = null;
+          if (!cancelled || props.value === started.value) return;
+          ({ color, format, saturation } = started);
+          props = { ...props, value: started.value };
+          render();
+          props.onChange(started.value);
+        },
+      });
+      if (stopGesture) move(e);
     });
+    // Capture taken away mid-drag: keep what was reached.
+    plane.addEventListener('lostpointercapture', () => stopGesture?.(false));
     plane.addEventListener('keydown', e => {
       if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
       e.preventDefault();
@@ -250,8 +274,6 @@ export function mountColorControl(host: HTMLElement, initial: ColorControlProps,
       saturation = clamp(saturation + (e.key === 'ArrowRight' ? step : e.key === 'ArrowLeft' ? -step : 0));
       commit({ ...color, l, c: saturation * maxChroma(l, color.h, planeSpace()) });
     });
-    plane.addEventListener('pointermove', e => { if (plane.hasPointerCapture(e.pointerId)) move(e); });
-    plane.addEventListener('pointerup', e => { if (plane.hasPointerCapture(e.pointerId)) plane.releasePointerCapture(e.pointerId); });
     popup.addEventListener('keydown', e => {
       if (inline) return;
       if (e.key === 'Escape') { e.preventDefault(); close(true); }
@@ -270,8 +292,7 @@ export function mountColorControl(host: HTMLElement, initial: ColorControlProps,
     const updatePosition = () => {
       if (!popup) return;
       if (!host.isConnected || row.getClientRects().length === 0) { close(); return; }
-      const p = getDropdownPosition(row, root, { dropdownHeight: popup.scrollHeight + 2, width: 280, maxHeight: 480, preferSide: true, fixed: true, gap: 8 });
-      Object.assign(popup.style, { left: `${p.left}px`, top: `${p.top}px`, width: `${p.width}px`, maxHeight: `${p.maxHeight}px`, transformOrigin: p.above ? 'bottom' : 'top' });
+      applyDropdownPosition(popup, getDropdownPosition(row, root, { dropdownHeight: popup.scrollHeight + 2, width: 280, maxHeight: 480, preferSide: true, fixed: true, gap: 8 }), true);
     };
     updatePicker();
     if (inline) return;
@@ -287,13 +308,17 @@ export function mountColorControl(host: HTMLElement, initial: ColorControlProps,
   if (inline) open();
   return {
     update(next: ColorControlProps) {
-      const parsed = parseColor(next.value);
-      if (parsed && next.value !== props.value) {
-        color = { ...parsed, h: parsed.c < 1e-7 ? color.h : parsed.h };
-        format = colorFormat(next.value);
+      // Called on every render of whatever wraps this: an unchanged value and label need no work.
+      const changed = next.value !== props.value || next.label !== props.label;
+      if (next.value !== props.value) {
+        const parsed = parseColor(next.value);
+        if (parsed) {
+          color = { ...parsed, h: parsed.c < 1e-7 ? color.h : parsed.h };
+          format = colorFormat(next.value);
+        }
       }
       props = next;
-      render();
+      if (changed) render();
     },
     destroy() { close(); row.remove(); },
   };

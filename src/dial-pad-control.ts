@@ -1,5 +1,6 @@
 import { PAD_GRID_DIVISIONS, normalizePadValue, padGridIntersection, padValueFromKey, padValueFromPoint, resolvePadAxis, snapPadAxis, type DialPadConfig, type DialPadValue } from './dial-pad';
 import { getActiveElement } from './dom-root';
+import { startPointerGesture, type StopGesture } from './pointer-gesture';
 
 export type DialPadProps = Omit<DialPadConfig, 'type'> & {
   label: string;
@@ -16,12 +17,16 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: strin
   return el;
 }
 
+function sameAxis(a: DialPadProps['x'], b: DialPadProps['x']): boolean {
+  return a === b || (!!a && !!b && a.length === b.length && a.every((part, index) => part === b[index]));
+}
+
 /** Shared pointer, keyboard, and numeric editing behavior for all four frameworks. */
 export function mountDialPad(host: HTMLElement, initial: DialPadProps) {
   let props = initial;
   let value = normalizePadValue(props.value, props);
+  let stopGesture: StopGesture | null = null;
   let drag: {
-    id: number;
     start: { x: number; y: number };
     value: DialPadValue;
     offset: { x: number; y: number };
@@ -124,15 +129,13 @@ export function mountDialPad(host: HTMLElement, initial: DialPadProps) {
     props.onChange({ ...value });
   }
 
+  /** Ends a drag where it is, without the release point or a revert. */
   function endDrag() {
-    const id = drag?.id;
-    drag = undefined;
-    delete surface.dataset.dragging;
-    if (id !== undefined && surface.hasPointerCapture(id)) surface.releasePointerCapture(id);
+    stopGesture?.(false);
   }
 
   function move(event: PointerEvent, released = false) {
-    if (!drag || event.pointerId !== drag.id) return;
+    if (!drag) return;
     if (Math.max(Math.abs(event.clientX - drag.start.x), Math.abs(event.clientY - drag.start.y)) >= 3) {
       drag.moved = true;
       surface.dataset.dragging = 'true';
@@ -180,41 +183,50 @@ export function mountDialPad(host: HTMLElement, initial: DialPadProps) {
     surface.focus({ preventScroll: true });
     const bounds = point.getBoundingClientRect();
     const onPoint = event.target === point;
-    drag = {
-      id: event.pointerId,
+    const started = drag = {
       start: { x: event.clientX, y: event.clientY },
       value: { ...value },
       offset: onPoint ? { x: event.clientX - bounds.left - bounds.width / 2, y: event.clientY - bounds.top - bounds.height / 2 } : { x: 0, y: 0 },
       moved: false,
     };
-    surface.setPointerCapture(event.pointerId);
+    // Escape and a cancelled pointer put the starting point back.
+    stopGesture = startPointerGesture(event, surface, {
+      move: next => move(next),
+      end(cancelled, last) {
+        if (cancelled) commit(started.value);
+        else if (last) move(last, true);
+        drag = undefined;
+        stopGesture = null;
+        delete surface.dataset.dragging;
+      },
+    });
+    if (!stopGesture) { drag = undefined; return; }
     move(event);
   });
-  surface.addEventListener('pointermove', move);
-  surface.addEventListener('pointerup', event => {
-    if (event.pointerId !== drag?.id) return;
-    move(event, true);
-    endDrag();
-  });
-  surface.addEventListener('pointercancel', event => { if (event.pointerId === drag?.id) endDrag(); });
-  surface.addEventListener('lostpointercapture', event => { if (event.pointerId === drag?.id) endDrag(); });
+  // Capture taken away mid-drag: keep what was reached.
+  surface.addEventListener('lostpointercapture', endDrag);
   surface.addEventListener('keydown', event => {
     if (event.altKey || event.metaKey || event.ctrlKey) return;
     const next = padValueFromKey(value, event.key, event.shiftKey, props);
-    if (next || event.key === 'Home' || (event.key === 'Escape' && drag)) {
+    if (next || event.key === 'Home') {
       event.preventDefault();
       event.stopPropagation();
       if (next) commit(next);
-      else if (event.key === 'Home') { endDrag(); commit(normalizePadValue(undefined, props)); }
-      else if (drag) { const start = drag.value; endDrag(); commit(start); }
+      else { endDrag(); commit(normalizePadValue(undefined, props)); }
     }
   });
 
   render();
   return {
     update(next: DialPadProps) {
+      const previous = props;
       props = next;
-      value = normalizePadValue(next.value, props);
+      const incoming = normalizePadValue(next.value, next);
+      // Called on every render of whatever wraps this: write only what changed.
+      if (incoming.x === value.x && incoming.y === value.y && next.label === previous.label &&
+        sameAxis(next.x, previous.x) && sameAxis(next.y, previous.y) &&
+        next.labels?.x === previous.labels?.x && next.labels?.y === previous.labels?.y) return;
+      value = incoming;
       render();
     },
     destroy() { endDrag(); root.remove(); },

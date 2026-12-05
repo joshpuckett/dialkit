@@ -1,6 +1,6 @@
 import type { ImageOption } from './store/DialStore';
 import { adjacentTabStop } from './control-keyboard';
-import { getDialKitPortalRoot, getDropdownPosition, observeDropdownPosition } from './dropdown-position';
+import { applyDropdownPosition, getDialKitPortalRoot, getDropdownPosition, observeDropdownPosition } from './dropdown-position';
 import { eventWithin, getActiveElement, onFocusOutside } from './dom-root';
 
 export type ImageControlProps = {
@@ -54,6 +54,15 @@ export function imageOptions(options: ImageOption[] = [], uploaded: NamedImage[]
   // Restored presets and programmatic values need a selectable thumbnail too.
   if (value && !unique.has(value)) unique.set(value, { value, label: imageLabel(value) });
   return [...unique.values()];
+}
+
+function sameOptions(a: ImageOption[] | undefined, b: ImageOption[] | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  return a.every((option, index) => {
+    const other = b[index];
+    return typeof option === 'string' || typeof other === 'string' ? option === other : option.value === other.value && option.label === other.label;
+  });
 }
 
 function preview(className: string) {
@@ -111,9 +120,11 @@ export function mountImageControl(host: HTMLElement, initial: ImageControlProps,
 
   const choices = () => imageOptions(props.options, uploaded, props.value);
   const render = () => {
-    label.textContent = props.label;
-    name.textContent = choices().find(item => item.value === props.value)?.label ?? 'No image';
-    trigger.setAttribute('aria-label', `Choose ${props.label.toLowerCase()} image: ${name.textContent}`);
+    const selected = choices().find(item => item.value === props.value)?.label ?? 'No image';
+    const description = `Choose ${props.label.toLowerCase()} image: ${selected}`;
+    if (label.textContent !== props.label) label.textContent = props.label;
+    if (name.textContent !== selected) name.textContent = selected;
+    if (trigger.getAttribute('aria-label') !== description) trigger.setAttribute('aria-label', description);
     thumbnail.update(props.value);
     updatePicker();
   };
@@ -315,8 +326,7 @@ export function mountImageControl(host: HTMLElement, initial: ImageControlProps,
     const position = () => {
       if (!popup) return;
       if (!host.isConnected || trigger.getClientRects().length === 0) { close(); return; }
-      const p = getDropdownPosition(trigger, root, { dropdownHeight: popup.scrollHeight + 2, width: 320, maxHeight: 560, preferSide: true, fixed: true, gap: 8 });
-      Object.assign(popup.style, { left: `${p.left}px`, top: `${p.top}px`, width: `${p.width}px`, maxHeight: `${p.maxHeight}px`, transformOrigin: p.above ? 'bottom' : 'top' });
+      applyDropdownPosition(popup, getDropdownPosition(trigger, root, { dropdownHeight: popup.scrollHeight + 2, width: 320, maxHeight: 560, preferSide: true, fixed: true, gap: 8 }), true);
     };
     if (inline) return;
     stopPosition = observeDropdownPosition(trigger, position, () => popup);
@@ -337,9 +347,11 @@ export function mountImageControl(host: HTMLElement, initial: ImageControlProps,
   if (inline) open();
   return {
     update(next: ImageControlProps) {
+      // Called on every render of whatever wraps this: unchanged props need no work.
+      const changed = next.value !== props.value || next.label !== props.label || !sameOptions(next.options, props.options);
       if (next.value !== props.value) resetUpload();
       props = next;
-      render();
+      if (changed) render();
     },
     destroy() { close(); fileInput.onchange = null; trigger.remove(); fileInput.remove(); },
   };

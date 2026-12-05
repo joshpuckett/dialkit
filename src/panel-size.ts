@@ -145,7 +145,8 @@ export function createPanelSectionTransition(folder: HTMLElement, initiallyOpen:
         // Let framework size observers see the final layout before releasing
         // the temporary viewport height.
         activeGroup.frame = requestAnimationFrame(() => {
-          if (!inline && activePanel.dataset.collapsed !== 'true') activePanel.style.height = `${panelTo}px`;
+          // A panel that sizes itself (height: auto) needs no hand-over value.
+          if (!inline && activePanel.dataset.collapsed !== 'true' && activePanel.style.height !== 'auto') activePanel.style.height = `${panelTo}px`;
           activePanel.removeAttribute('data-folding');
           heightHost.style.removeProperty('--dial-panel-fold-height');
           panelFolds.delete(activePanel);

@@ -1,4 +1,4 @@
-import { DialStore, flattenDialValueUpdates, resolveDialValues } from '../store/DialStore';
+import { createPanelBinding } from '../store/DialStore';
 import type { DialConfig, DialKitPersistOptions, DialKitValueUpdates, DialValue, ResolvedValues, ShortcutConfig } from '../store/DialStore';
 export interface CreateDialOptions {
   id?: string;
@@ -36,71 +36,62 @@ export function createDialKit<T extends DialConfig>(name: string, config: T, opt
   const id = options.id ?? `vanilla-${++nextId}`;
   // 2.1's generated id, so data it saved for a panel without an id still loads.
   const legacyId = `vanilla-${name}-${nextId}`;
-  let currentName = name;
-  let currentConfig = config;
   let settings = options;
   let destroyed = false;
   const subscriptions = new Set<() => void>();
-  // `persist` is always an explicit key, so removing the option removes persistence.
-  const registration = () => ({ retainOnUnmount: options.id !== undefined, legacyId, persist: settings.persist, defaultCollapsed: settings.defaultCollapsed });
-  const getValues = () => resolveDialValues(currentConfig, DialStore.getValues(id));
-  DialStore.registerPanel(id, currentName, currentConfig, settings.shortcuts, registration());
-  const stopActions = DialStore.subscribeActions(id, action => settings.onAction?.(action));
+  const binding = createPanelBinding({ id, retainOnUnmount: options.id !== undefined, legacyId, name, config, options: settings });
+  binding.connect();
   return {
     id,
     get values() {
-      return getValues();
+      return binding.getValues();
     },
-    getValues,
+    getValues: binding.getValues,
     setValue(path, value) {
       if (!destroyed)
-        DialStore.updateValue(id, path, value);
+        binding.setValue(path, value);
     },
     setValues(values) {
       if (!destroyed)
-        DialStore.updateValues(id, flattenDialValueUpdates(currentConfig, values));
+        binding.setValues(values);
     },
     resetValues() {
       if (!destroyed)
-        DialStore.resetValues(id);
+        binding.resetValues();
     },
     setOpen(open) {
       if (!destroyed)
-        DialStore.setPanelOpen(id, open);
+        binding.setOpen(open);
     },
-    getOpen() {
-      return DialStore.getPanelOpen(id);
-    },
+    getOpen: binding.getOpen,
     subscribe(listener, immediate = true) {
       if (destroyed)
         return () => {
         };
-      const stop = DialStore.subscribe(id, () => listener(getValues()));
+      const stop = binding.subscribe(() => listener(binding.getValues()));
       const unsubscribe = () => {
         stop();
         subscriptions.delete(unsubscribe);
       };
       subscriptions.add(unsubscribe);
       if (immediate)
-        listener(getValues());
+        listener(binding.getValues());
       return unsubscribe;
     },
     updateConfig(next, nextOptions = {}) {
       if (destroyed)
         return;
       const { name: nextName, ...rest } = nextOptions;
-      currentName = nextName ?? currentName;
-      currentConfig = next;
       settings = { ...settings, ...rest };
-      DialStore.updatePanel(id, currentName, currentConfig, settings.shortcuts, registration());
+      // Always republished, changed or not: subscribers hear every updateConfig.
+      binding.update({ name: nextName, config: next, options: settings }, { force: true });
     },
     destroy() {
       if (destroyed)
         return;
       destroyed = true;
       subscriptions.forEach(stop => stop());
-      stopActions();
-      DialStore.unregisterPanel(id);
+      binding.disconnect();
     },
   };
 }

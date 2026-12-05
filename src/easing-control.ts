@@ -1,5 +1,6 @@
 import type { EasingConfig } from './store/DialStore';
 import { easingGuideEnd, easingHandleFromKey, fitEasingGraph, moveEasingHandle, normalizeEase, type BezierPoints, type GraphPoint } from './easing-geometry';
+import { startPointerGesture, type StopGesture } from './pointer-gesture';
 
 export interface EasingVisualizationProps {
   easing: EasingConfig;
@@ -15,7 +16,10 @@ export function mountEasingVisualization(host: HTMLElement, initial: EasingVisua
   let value = normalizeEase(props.easing.ease);
   let width = 256;
   let height = 180;
-  let drag: { id: number; handle: 0 | 1; x: number; y: number; scale: GraphPoint; ratioX: number; ratioY: number; value: BezierPoints } | undefined;
+  let drag: { handle: 0 | 1; x: number; y: number; scale: GraphPoint; ratioX: number; ratioY: number; value: BezierPoints } | undefined;
+  let stopGesture: StopGesture | null = null;
+  // What was last drawn, so an update that changes nothing writes nothing.
+  let drawn = '';
   const root = document.createElement('div');
   root.className = 'dialkit-easing-viz';
   root.setAttribute('aria-label', 'Bézier easing curve');
@@ -49,26 +53,26 @@ export function mountEasingVisualization(host: HTMLElement, initial: EasingVisua
       measure();
       const bounds = root.getBoundingClientRect();
       if (!bounds.width || !bounds.height) return;
-      drag = { id: event.pointerId, handle, x: event.clientX, y: event.clientY, scale: fitEasingGraph(value, width, height).scale, ratioX: width / bounds.width, ratioY: height / bounds.height, value: [...value] };
-      button.setPointerCapture(event.pointerId);
-      button.dataset.dragging = 'true';
+      const started = { handle, x: event.clientX, y: event.clientY, scale: fitEasingGraph(value, width, height).scale, ratioX: width / bounds.width, ratioY: height / bounds.height, value: [...value] as BezierPoints };
+      // Escape and a cancelled pointer put the starting curve back.
+      drag = started;
+      stopGesture = startPointerGesture(event, button, {
+        move,
+        end(cancelled, last) {
+          if (cancelled) commit(started.value);
+          else if (last) move(last);
+          drag = undefined;
+          stopGesture = null;
+          delete button.dataset.dragging;
+        },
+      });
+      if (stopGesture) button.dataset.dragging = 'true';
+      else drag = undefined;
     });
-    button.addEventListener('pointermove', move);
-    button.addEventListener('pointerup', event => {
-      if (event.pointerId !== drag?.id) return;
-      move(event);
-      endDrag();
-    });
-    button.addEventListener('pointercancel', event => { if (event.pointerId === drag?.id) cancelDrag(); });
-    button.addEventListener('lostpointercapture', event => { if (event.pointerId === drag?.id) endDrag(); });
+    // Capture taken away mid-drag: keep what was reached.
+    button.addEventListener('lostpointercapture', () => { if (drag?.handle === handle) endDrag(); });
     button.addEventListener('keydown', event => {
       if (!props.onChange || event.altKey || event.metaKey || event.ctrlKey) return;
-      if (event.key === 'Escape' && drag) {
-        event.preventDefault();
-        event.stopPropagation();
-        cancelDrag();
-        return;
-      }
       const next = easingHandleFromKey(value, handle, event.key, event.shiftKey);
       if (next) {
         event.preventDefault();
@@ -88,6 +92,9 @@ export function mountEasingVisualization(host: HTMLElement, initial: EasingVisua
   }
 
   function render() {
+    const key = `${value.join(',')}|${width}x${height}|${props.onChange ? 1 : 0}`;
+    if (key === drawn) return;
+    drawn = key;
     const graph = fitEasingGraph(value, width, height);
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
     line(reference, graph.start, graph.end);
@@ -121,23 +128,13 @@ export function mountEasingVisualization(host: HTMLElement, initial: EasingVisua
   }
 
   function move(event: PointerEvent) {
-    if (!drag || event.pointerId !== drag.id) return;
+    if (!drag) return;
     commit(moveEasingHandle(drag.value, drag.handle, (event.clientX - drag.x) * drag.ratioX, (event.clientY - drag.y) * drag.ratioY, drag.scale));
   }
 
+  /** Ends a drag where it is, without the release point or a revert. */
   function endDrag() {
-    if (!drag) return;
-    const { id, handle } = drag;
-    drag = undefined;
-    delete handles[handle].dataset.dragging;
-    if (handles[handle].hasPointerCapture(id)) handles[handle].releasePointerCapture(id);
-  }
-
-  function cancelDrag() {
-    if (!drag) return;
-    const original = drag.value;
-    endDrag();
-    commit(original);
+    stopGesture?.(false);
   }
 
   const observer = new ResizeObserver(measure);

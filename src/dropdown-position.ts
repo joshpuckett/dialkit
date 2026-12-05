@@ -20,12 +20,11 @@ export type DropdownPositionOptions = {
 
 export function getDropdownPosition(
   trigger: HTMLElement,
-  portalRoot: HTMLElement,
+  portalRoot: Element | ShadowRoot,
   options: DropdownPositionOptions = {}
 ): DropdownPosition {
   const { dropdownHeight = 0, gap = 4, allowAbove = true } = options;
   const triggerRect = trigger.getBoundingClientRect();
-  const rootRect = portalRoot.getBoundingClientRect();
   const viewport = window.visualViewport;
   const viewportTop = viewport?.offsetTop ?? 0;
   const viewportLeft = viewport?.offsetLeft ?? 0;
@@ -52,44 +51,177 @@ export function getDropdownPosition(
     top = Math.max(viewportTop + margin, Math.min(triggerRect.top - 32, viewportTop + viewportHeight - Math.min(dropdownHeight, maxHeight) - margin));
   }
 
-  return {
-    top: options.fixed ? top : top - rootRect.top + portalRoot.scrollTop - portalRoot.clientTop,
-    left: options.fixed ? left : left - rootRect.left + portalRoot.scrollLeft - portalRoot.clientLeft,
-    width,
-    above,
-    maxHeight,
-  };
+  // A fixed popup is placed in viewport coordinates, so the portal root is never measured.
+  if (!options.fixed && portalRoot instanceof Element) {
+    const rootRect = portalRoot.getBoundingClientRect();
+    top += portalRoot.scrollTop - rootRect.top - portalRoot.clientTop;
+    left += portalRoot.scrollLeft - rootRect.left - portalRoot.clientLeft;
+  }
+  return { top, left, width, above, maxHeight };
 }
 
-/** Track scroll, resize, panel dragging, and layout animations while a popup is open. */
+/** Writes a position to a fixed popup, touching only the properties that changed. */
+export function applyDropdownPosition(popup: HTMLElement, position: DropdownPosition, anchorOrigin = false): void {
+  const { style } = popup;
+  const next: Record<string, string> = {
+    top: `${position.top}px`,
+    left: `${position.left}px`,
+    width: `${position.width}px`,
+    maxHeight: `${position.maxHeight}px`,
+  };
+  // Grow from the edge that touches the trigger.
+  if (anchorOrigin) next.transformOrigin = position.above ? 'center bottom' : 'center top';
+  for (const key in next) {
+    if (style[key as 'top'] !== next[key]) style[key as 'top'] = next[key];
+  }
+}
+
+/** Shadow roots enclosing `node`, innermost first. Scroll events stop at each one. */
+function enclosingShadowRoots(node: Node): ShadowRoot[] {
+  const roots: ShadowRoot[] = [];
+  let root = node.getRootNode();
+  while (root instanceof ShadowRoot) {
+    roots.push(root);
+    root = root.host.getRootNode();
+  }
+  return roots;
+}
+
+/**
+ * Calls `update` whenever an open popup may need placing again, with no work while
+ * nothing moves:
+ *  - a scroll anywhere around the trigger (capturing, and inside each shadow root it sits in)
+ *  - the window or the visual viewport resizing
+ *  - the trigger or the popup changing size, which includes the trigger being hidden
+ *  - the trigger moving for any other reason (a layout animation, content changing
+ *    above it). An IntersectionObserver cropped to the trigger's box reports the first
+ *    movement; animation frames then follow it until it has stopped.
+ * `update` runs once straight away. A fixed popup is promoted to the top layer.
+ */
 export function observeDropdownPosition(trigger: HTMLElement, update: () => void, popup?: () => HTMLElement | null | undefined): () => void {
-  let frame = 0;
   let disposed = false;
-  let previous = '';
-  const tick = () => {
-    if (disposed) return;
+  let frame = 0;
+  let following = false;
+  let still = 0;
+  let lastRect = '';
+  let observed: HTMLElement | null = null;
+  let mover: IntersectionObserver | undefined;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+
+  const rectKey = () => {
+    const { left, top, width, height } = trigger.getBoundingClientRect();
+    return `${left},${top},${width},${height}`;
+  };
+  const sizes = typeof ResizeObserver === 'function' ? new ResizeObserver(() => run()) : undefined;
+  // Adapters that render the popup after opening hand it over a frame or two late.
+  const adopt = () => {
     const floating = popup?.();
-    if (floating?.isConnected && floating.style.position === 'fixed' && typeof floating.showPopover === 'function' && !floating.matches(':popover-open')) {
+    if (!floating?.isConnected) return !popup;
+    if (floating.style.position === 'fixed' && typeof floating.showPopover === 'function' && !floating.matches(':popover-open')) {
       floating.setAttribute('popover', 'manual');
       floating.showPopover();
     }
-    const rect = trigger.getBoundingClientRect();
-    const root = getDialKitPortalRoot(trigger)?.getBoundingClientRect();
-    const viewport = window.visualViewport;
-    const next = [rect.x, rect.y, rect.width, rect.height, root?.x, root?.y,
-      popup?.()?.scrollHeight, window.innerWidth, window.innerHeight, viewport?.height, viewport?.offsetTop, viewport?.offsetLeft].join(',');
-    if (next !== previous) {
-      previous = next;
-      update();
+    if (observed !== floating) {
+      if (observed) sizes?.unobserve(observed);
+      sizes?.observe(floating);
+      observed = floating;
     }
-    if (!disposed) frame = requestAnimationFrame(tick);
+    return true;
   };
-  tick();
-  window.addEventListener('scroll', update, true);
+  const stopWatching = () => {
+    clearTimeout(retry);
+    mover?.disconnect();
+    mover = undefined;
+  };
+  // The observer's root is cropped to the trigger's box, so the trigger covers
+  // `threshold` of it until it moves.
+  const watch = (threshold = 1) => {
+    stopWatching();
+    if (disposed || following || typeof IntersectionObserver !== 'function') return;
+    const rect = trigger.getBoundingClientRect();
+    // Hidden: the ResizeObserver reports when it has a box again.
+    if (!rect.width || !rect.height) return;
+    const view = trigger.ownerDocument.documentElement;
+    const rootMargin = [rect.top, view.clientWidth - rect.right, view.clientHeight - rect.bottom, rect.left]
+      .map(inset => `${-Math.floor(inset)}px`).join(' ');
+    let first = true;
+    const seen: IntersectionObserverCallback = entries => {
+      const ratio = entries[entries.length - 1].intersectionRatio;
+      if (ratio !== threshold) {
+        if (!first) { follow(); return; }
+        // Partly clipped from the start: watch for that share changing instead.
+        // Fully clipped triggers have nothing to cross, so look again slowly.
+        if (ratio) watch(ratio);
+        else retry = setTimeout(() => watch(1e-7), 1000);
+        return;
+      }
+      first = false;
+    };
+    const init = { rootMargin, threshold: Math.max(0, Math.min(1, threshold)) || 1 };
+    try {
+      mover = new IntersectionObserver(seen, { ...init, root: trigger.ownerDocument });
+    } catch {
+      mover = new IntersectionObserver(seen, init);
+    }
+    mover.observe(trigger);
+  };
+  // While the trigger is moving, place the popup every frame; stop once it has held still.
+  const follow = () => {
+    if (disposed || following) return;
+    following = true;
+    still = 0;
+    stopWatching();
+    cancelAnimationFrame(frame);
+    const step = () => {
+      if (disposed) return;
+      const next = rectKey();
+      if (next !== lastRect) {
+        still = 0;
+        run();
+      } else if (++still >= 3) {
+        following = false;
+        frame = 0;
+        watch();
+        return;
+      }
+      if (!disposed) frame = requestAnimationFrame(step);
+    };
+    step();
+  };
+  const run = () => {
+    if (disposed) return;
+    const adopted = adopt();
+    lastRect = rectKey();
+    update();
+    if (disposed) return;
+    if (!adopted) schedule();
+    else if (!following) watch();
+  };
+  // Scroll and resize events arrive in bursts: place once per frame.
+  const schedule = () => {
+    if (disposed || following || frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      run();
+    });
+  };
+
+  const scrollRoots: Array<Window | ShadowRoot> = [window, ...enclosingShadowRoots(trigger)];
+  scrollRoots.forEach(root => root.addEventListener('scroll', schedule, { capture: true, passive: true }));
+  window.addEventListener('resize', schedule);
+  window.visualViewport?.addEventListener('resize', schedule);
+  window.visualViewport?.addEventListener('scroll', schedule);
+  sizes?.observe(trigger);
+  run();
   return () => {
     disposed = true;
     cancelAnimationFrame(frame);
-    window.removeEventListener('scroll', update, true);
+    stopWatching();
+    sizes?.disconnect();
+    scrollRoots.forEach(root => root.removeEventListener('scroll', schedule, { capture: true }));
+    window.removeEventListener('resize', schedule);
+    window.visualViewport?.removeEventListener('resize', schedule);
+    window.visualViewport?.removeEventListener('scroll', schedule);
   };
 }
 

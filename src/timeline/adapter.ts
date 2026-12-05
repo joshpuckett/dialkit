@@ -231,7 +231,8 @@ export function pressClipFromKey(event: KeyEvent & Pick<KeyboardEvent, 'repeat'>
 const CLIP_DRAG_THRESHOLD_PX = 3;
 
 export type ClipDragOptions = {
-  timelineId: string;
+  /** A function is read on every write, for a dock that follows a timeline to a new id mid-drag. */
+  timelineId: string | (() => string);
   clipKey: string;
   at: number;
   duration: number;
@@ -255,7 +256,8 @@ export type ClipDragOptions = {
  * every value the drag changed.
  */
 export function startClipDrag(event: PointerEvent, bar: HTMLElement, options: ClipDragOptions): StopGesture | null {
-  const { timelineId: id, clipKey, at, duration, steps, fixedDuration, baseAt = 0, delayMode = false } = options;
+  const { timelineId, clipKey, at, duration, steps, fixedDuration, baseAt = 0, delayMode = false } = options;
+  const id = () => (typeof timelineId === 'function' ? timelineId() : timelineId);
   const target = event.target as HTMLElement;
   const boundary = target.dataset?.boundary;
   const edge = fixedDuration ? undefined : target.dataset?.edge as 'start' | 'end' | undefined;
@@ -270,10 +272,10 @@ export function startClipDrag(event: PointerEvent, bar: HTMLElement, options: Cl
   const write = (updates: Record<string, number>) => {
     for (const path of Object.keys(updates)) {
       if (path in originals) continue;
-      const original = DialStore.getValue(id, path);
+      const original = DialStore.getValue(id(), path);
       if (original !== undefined) originals[path] = original;
     }
-    DialStore.updateValues(id, updates);
+    DialStore.updateValues(id(), updates);
   };
   const startPath = delayMode ? `${clipKey}.delay` : `${clipKey}.at`;
   const startValue = (nextAt: number) => (delayMode ? Math.max(0, nextAt - baseAt) : nextAt);
@@ -316,7 +318,7 @@ export function startClipDrag(event: PointerEvent, bar: HTMLElement, options: Cl
       }
     },
     end(cancelled, last) {
-      if (cancelled && moved) DialStore.updateValues(id, originals);
+      if (cancelled && moved) DialStore.updateValues(id(), originals);
       options.onEnd?.();
       // Only a real release is a click: unmounting mid-press ends the gesture too.
       if (!cancelled && !moved && last) options.onClick?.(clickEl?.dataset?.step, clickEl ?? bar);

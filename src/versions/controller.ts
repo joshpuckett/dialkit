@@ -131,7 +131,7 @@ export function watchVersionThumbnails(panelId: string): ThumbnailWatcher {
       stopped = true;
       clearTimeout(timer);
       unsubscribe();
-      // After the store's release window (see DialStore.releasePanel): a panel that was
+      // After the store's release window (see `release` in store/store.ts): a panel that was
       // adopted under a new id meanwhile took its captures along.
       queueMicrotask(() => {
         const gone = !DialStore.getPanel(panelId) && Object.keys(DialStore.getValues(panelId)).length === 0;

@@ -7,104 +7,291 @@ import { mountFolder, mountSlider, mountTextControl, mountToggle } from './contr
 import { mountSelectControl } from './menus';
 import { mountTransitionControl, type TransitionControlProps } from './transitions';
 import { subscribeShortcut, type ActiveShortcut } from './shortcuts';
-import { element, type Mounted } from './dom';
+import { element, placeNode, type Mounted } from './dom';
 export interface ControlRendererProps {
   panelId: string;
   controls: ControlMeta[];
   values: Record<string, DialValue>;
   transitionDuration?: TransitionControlProps['durationControl'];
 }
+
+/** One mounted control: its place in the DOM, what it shows, and how to refresh it. */
+interface Item {
+  key: string;
+  control: ControlMeta;
+  value: DialValue | undefined;
+  /** The control's own nodes in its host: almost always one, so `first === last`. */
+  first: Node;
+  last: Node;
+  /** Sends the control its current props. */
+  push(): void;
+  destroy(): void;
+  /** Folders only. */
+  children?: Level;
+}
+
+/** The controls that share one host element, in order. */
+interface Level {
+  host: HTMLElement;
+  items: Item[];
+}
+
+const keyOf = (control: ControlMeta) => `${control.type}:${control.path}`;
+
+function sameList(a: readonly unknown[] | undefined, b: readonly unknown[] | undefined): boolean {
+  if (a === b)
+    return true;
+  if (!a || !b || a.length !== b.length)
+    return false;
+  return a.every((item, index) => {
+    const other = b[index];
+    if (item === other)
+      return true;
+    return typeof item === 'object' && typeof other === 'object' && item !== null && other !== null
+      && (item as { value?: unknown }).value === (other as { value?: unknown }).value
+      && (item as { label?: unknown }).label === (other as { label?: unknown }).label;
+  });
+}
+
+/** Whether two descriptions of the same control would draw the same thing, value aside. */
+function sameControl(a: ControlMeta, b: ControlMeta): boolean {
+  if (a === b)
+    return true;
+  return a.label === b.label && a.min === b.min && a.max === b.max && a.step === b.step
+    && a.placeholder === b.placeholder && a.defaultOpen === b.defaultOpen
+    && sameList(a.options, b.options)
+    && (a.pad === b.pad || JSON.stringify(a.pad) === JSON.stringify(b.pad))
+    && (a.shortcut === b.shortcut || (!!a.shortcut && !!b.shortcut && a.shortcut.key === b.shortcut.key
+      && a.shortcut.modifier === b.shortcut.modifier && a.shortcut.mode === b.shortcut.mode && a.shortcut.interaction === b.shortcut.interaction));
+}
+
+function sameDuration(a: ControlRendererProps['transitionDuration'], b: ControlRendererProps['transitionDuration']): boolean {
+  return a === b || (!!a && !!b && a.value === b.value && a.onChange === b.onChange && a.min === b.min && a.max === b.max && a.step === b.step);
+}
+
+/**
+ * Renders a control tree. A value change reaches only the control it belongs to;
+ * a change of structure keeps every control that is still there, with its DOM,
+ * focus, folder state and gesture.
+ */
 export function mountControlRenderer(host: HTMLElement, initial: ControlRendererProps): Mounted<ControlRendererProps> {
   let props = initial;
   let active: ActiveShortcut = null;
-  let signature = '';
-  let mounted: {
-    update(): void;
-    destroy(): void;
-  }[] = [];
   // Keep controls as direct children: folder spacing depends on this DOM structure.
-  function build(controls: ControlMeta[], target: HTMLElement) {
+  const root: Level = { host, items: [] };
+  /** Every control that shows a value, for the per-change walk. */
+  let leaves: Item[] = [];
+  let byPath = new Map<string, Item>();
+
+  const isActive = (path: string) => active !== null && active.panelId === props.panelId && active.path === path;
+
+  function leaf<P>(target: HTMLElement, control: ControlMeta, factory: (host: HTMLElement, props: P) => Mounted<P>, toProps: (item: Item, change: (value: DialValue) => void) => P): Item {
+    const item = { key: keyOf(control), control, value: props.values[control.path] } as Item;
+    const change = (value: DialValue) => DialStore.updateValue(props.panelId, item.control.path, value);
+    const mark = target.lastChild;
+    const instance = factory(target, toProps(item, change));
+    if (target.lastChild === mark)
+      target.append(document.createComment(''));
+    item.first = mark ? mark.nextSibling! : target.firstChild!;
+    item.last = target.lastChild!;
+    item.push = () => instance.update(toProps(item, change));
+    item.destroy = () => instance.destroy();
+    return item;
+  }
+
+  function create(target: HTMLElement, control: ControlMeta): Item | null {
+    switch (control.type) {
+      case 'folder': {
+        const folder = mountFolder(target, { title: control.label, defaultOpen: control.defaultOpen });
+        const children: Level = { host: folder.body, items: [] };
+        const item: Item = {
+          key: keyOf(control), control, value: undefined, first: folder.element, last: folder.element, children,
+          push: () => folder.update({ title: item.control.label, defaultOpen: item.control.defaultOpen }),
+          destroy() {
+            children.items.forEach(child => child.destroy());
+            folder.destroy();
+          },
+        };
+        reconcile(children, control.children ?? []);
+        return item;
+      }
+      case 'slider':
+        return leaf(target, control, mountSlider, ({ control: c, value }, onChange) => ({ label: c.label, value: value as number, min: c.min, max: c.max, step: c.step, onChange, shortcut: c.shortcut, shortcutActive: isActive(c.path) }));
+      case 'toggle':
+        return leaf(target, control, mountToggle, ({ control: c, value }, onChange) => ({ label: c.label, checked: value as boolean, onChange, shortcut: c.shortcut, shortcutActive: isActive(c.path) }));
+      case 'text':
+        return leaf(target, control, mountTextControl, ({ control: c, value }, onChange) => ({ label: c.label, value: value as string, placeholder: c.placeholder, onChange }));
+      case 'select':
+        return leaf(target, control, mountSelectControl, ({ control: c, value }, onChange) => ({ label: c.label, value: value as string, options: c.options ?? [], onChange }));
+      case 'color':
+        return leaf(target, control, mountColorControl, ({ control: c, value }, onChange) => ({ label: c.label, value: value as string, onChange }));
+      case 'image':
+        return leaf(target, control, mountImageControl, ({ control: c, value }, onChange) => ({ label: c.label, value: value as string, options: c.options, onChange }));
+      case 'pad':
+        return leaf(target, control, mountDialPad, ({ control: c, value }, onChange) => ({ ...c.pad, label: c.label, value: value as DialPadValue, onChange }));
+      case 'transition':
+        return leaf(target, control, mountTransitionControl, ({ control: c, value }, onChange) => ({ panelId: props.panelId, path: c.path, label: c.label, value: value as TransitionConfig, durationControl: props.transitionDuration, onChange }));
+      case 'action': {
+        const node = element('button', 'dialkit-button', control.label);
+        const item: Item = {
+          key: keyOf(control), control, value: undefined, first: node, last: node,
+          push() {
+            node.textContent = item.control.label;
+          },
+          destroy() {
+            node.remove();
+          },
+        };
+        node.addEventListener('click', () => DialStore.triggerAction(props.panelId, item.control.path));
+        target.append(node);
+        return item;
+      }
+      default:
+        return null;
+    }
+  }
+
+  /** Brings a kept control up to date with its new description and value. */
+  function refresh(item: Item, control: ControlMeta) {
+    const previous = item.control;
+    item.control = control;
+    const changed = !sameControl(previous, control);
+    if (item.children) {
+      if (changed)
+        item.push();
+      reconcile(item.children, control.children ?? []);
+      return;
+    }
+    // An action shows no value: only its label can change.
+    if (control.type === 'action') {
+      if (changed)
+        item.push();
+      return;
+    }
+    const value = props.values[control.path];
+    if (changed || value !== item.value) {
+      item.value = value;
+      item.push();
+    }
+  }
+
+  function reconcile(level: Level, controls: ControlMeta[]) {
+    const old = level.items;
+    // Same controls in the same order: nothing moves.
+    if (old.length === controls.length && old.every((item, index) => item.key === keyOf(controls[index]))) {
+      old.forEach((item, index) => refresh(item, controls[index]));
+      return;
+    }
+    const kept = new Map<string, Item>();
+    for (const item of old)
+      kept.set(item.key, item);
+    // Where this level's controls begin among the host's other children.
+    const before = old.length ? old[0].first.previousSibling : null;
+    const next: Item[] = [];
     for (const control of controls) {
-      const value = () => props.values[control.path];
-      const change = (v: DialValue) => DialStore.updateValue(props.panelId, control.path, v);
-      const shortcut = () => ({ shortcut: control.shortcut, shortcutActive: active?.panelId === props.panelId && active?.path === control.path });
-      function mount<P>(factory: (host: HTMLElement, props: P) => Mounted<P>, getProps: () => P) {
-        const instance = factory(target, getProps());
-        mounted.push({ update: () => instance.update(getProps()), destroy: instance.destroy });
+      const key = keyOf(control);
+      let item = kept.get(key) ?? null;
+      if (item) {
+        kept.delete(key);
+        refresh(item, control);
       }
-      switch (control.type) {
-        case 'folder': {
-          const folder = mountFolder(target, { title: control.label, defaultOpen: control.defaultOpen });
-          mounted.push({
-            update() {
-            }, destroy: folder.destroy
-          });
-          build(control.children ?? [], folder.body);
-          break;
-        }
-        case 'slider':
-          mount(mountSlider, () => ({ label: control.label, value: value() as number, min: control.min, max: control.max, step: control.step, onChange: change, ...shortcut() }));
-          break;
-        case 'toggle':
-          mount(mountToggle, () => ({ label: control.label, checked: value() as boolean, onChange: change, ...shortcut() }));
-          break;
-        case 'text':
-          mount(mountTextControl, () => ({ label: control.label, value: value() as string, placeholder: control.placeholder, onChange: change }));
-          break;
-        case 'select':
-          mount(mountSelectControl, () => ({ label: control.label, value: value() as string, options: control.options ?? [], onChange: change }));
-          break;
-        case 'color':
-          mount(mountColorControl, () => ({ label: control.label, value: value() as string, onChange: change }));
-          break;
-        case 'image':
-          mount(mountImageControl, () => ({ label: control.label, value: value() as string, options: control.options, onChange: change }));
-          break;
-        case 'pad':
-          mount(mountDialPad, () => ({ ...control.pad, label: control.label, value: value() as DialPadValue, onChange: change }));
-          break;
-        case 'transition':
-          mount(mountTransitionControl, () => ({ panelId: props.panelId, path: control.path, label: control.label, value: value() as TransitionConfig, durationControl: props.transitionDuration, onChange: change }));
-          break;
-        case 'action': {
-          const b = element('button', 'dialkit-button', control.label);
-          b.addEventListener('click', () => DialStore.triggerAction(props.panelId, control.path));
-          target.append(b);
-          mounted.push({
-            update() {
-            }, destroy() {
-              b.remove();
-            }
-          });
-          break;
+      else
+        item = create(level.host, control);
+      if (item)
+        next.push(item);
+    }
+    kept.forEach(item => item.destroy());
+    level.items = next;
+    // New controls were appended in order, so only an existing run needs arranging.
+    if (!old.length)
+      return;
+    let cursor = before ? before.nextSibling : level.host.firstChild;
+    for (const item of next) {
+      if (item.first !== cursor) {
+        let node: Node | null = item.first;
+        while (node) {
+          const following: Node | null = node === item.last ? null : node.nextSibling;
+          placeNode(level.host, node, cursor);
+          node = following;
         }
       }
+      cursor = item.last.nextSibling;
     }
   }
-  function render() {
-    const next = JSON.stringify([props.panelId, props.controls]);
-    if (signature !== next) {
-      mounted.forEach(c => c.destroy());
-      mounted = [];
-      signature = next;
-      build(props.controls, host);
-    }
-    else
-      mounted.forEach(c => c.update());
+
+  function index() {
+    leaves = [];
+    byPath = new Map();
+    const walk = (level: Level) => {
+      for (const item of level.items) {
+        if (item.children)
+          walk(item.children);
+        else if (item.control.type !== 'action') {
+          leaves.push(item);
+          byPath.set(item.control.path, item);
+        }
+      }
+    };
+    walk(root);
   }
+
+  function clear() {
+    root.items.forEach(item => item.destroy());
+    root.items = [];
+    leaves = [];
+    byPath = new Map();
+  }
+
   const stopShortcut = subscribeShortcut(next => {
+    const previous = active;
     active = next;
-    mounted.forEach(c => c.update());
+    // Only the control that lost the highlight and the one that gained it.
+    if (previous?.panelId === props.panelId)
+      byPath.get(previous.path)?.push();
+    if (next?.panelId === props.panelId)
+      byPath.get(next.path)?.push();
   });
-  render();
+  reconcile(root, props.controls);
+  index();
   return {
     update(next) {
+      const previous = props;
       props = next;
-      render();
-    }, destroy() {
+      if (next === previous)
+        return;
+      if (next.panelId !== previous.panelId) {
+        // Another panel: its controls only look like this one's.
+        clear();
+        reconcile(root, next.controls);
+        index();
+        return;
+      }
+      const durationChanged = !sameDuration(next.transitionDuration, previous.transitionDuration);
+      if (next.controls !== previous.controls) {
+        // The store hands out a new array only when a panel is registered or
+        // updated; an equal copy from anywhere else costs one comparison a control.
+        reconcile(root, next.controls);
+        index();
+      }
+      else if (next.values !== previous.values) {
+        for (const item of leaves) {
+          const value = next.values[item.control.path];
+          if (value !== item.value) {
+            item.value = value;
+            item.push();
+          }
+        }
+      }
+      if (durationChanged) {
+        for (const item of leaves) {
+          if (item.control.type === 'transition')
+            item.push();
+        }
+      }
+    },
+    destroy() {
       stopShortcut();
-      mounted.forEach(c => c.destroy());
-      mounted = [];
-    }
+      clear();
+    },
   };
 }

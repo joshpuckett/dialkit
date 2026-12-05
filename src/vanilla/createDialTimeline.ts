@@ -53,7 +53,17 @@ export function createDialTimeline<T extends TimelineConfig>(name: string, confi
     },
   };
   const listeners = new Set<(values: DialTimelineValues<T>) => void>();
-  const getValues = () => buildTimelineValues<T>(compiled.clips, TimelineStore.getTransport(id), compiled.duration, resolveTimelineLoop(settings.loop).start, actions);
+  // One frame pass per snapshot: the transport is a new object on every tick or
+  // seek, the compiled clips on every edit, the settings on every updateConfig.
+  let cache: { compiled: typeof compiled; transport: ReturnType<typeof TimelineStore.getTransport>; settings: DialTimelineOptions; values: DialTimelineValues<T> } | undefined;
+  const getValues = () => {
+    const transport = TimelineStore.getTransport(id);
+    if (!cache || cache.compiled !== compiled || cache.transport !== transport || cache.settings !== settings) {
+      const values = buildTimelineValues<T>(compiled.clips, transport, compiled.duration, resolveTimelineLoop(settings.loop).start, actions);
+      cache = { compiled, transport, settings, values };
+    }
+    return cache.values;
+  };
   let notified = false;
   const notify = () => {
     notified = true;
