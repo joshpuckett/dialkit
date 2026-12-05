@@ -1,21 +1,27 @@
 // Run after npm run build. Playwright is test tooling only, never an adapter dependency.
 // DIALKIT_PLAYWRIGHT may point to an existing Playwright installation.
+// Opens examples/vanilla/index.html from disk, which loads dist/vanilla beside it.
+// DIALKIT_ROOT picks the checkout to read both from (default: the working directory).
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 const { chromium } = await import(process.env.DIALKIT_PLAYWRIGHT || 'playwright');
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
-const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+// Tall enough that the open panel, with its version gallery, ends above the timeline dock.
+const page = await browser.newPage({ viewport: { width: 1280, height: 1200 } });
 const errors = [];
 const remoteRequests = [];
 page.on('request', request => { if (/^https?:/.test(request.url())) remoteRequests.push(request.url()); });
 page.on('pageerror', error => errors.push(error.message));
-// This suite drives the classic version menu.
-const url = pathToFileURL(resolve('examples/vanilla/index.html')).href + '?versions=menu';
+const url = pathToFileURL(resolve(process.env.DIALKIT_ROOT || '.', 'examples/vanilla/index.html')).href;
 try {
   await page.goto(url);
   await page.waitForFunction(() => window.demo);
   const values = () => page.evaluate(() => window.demo.kit.values);
+  // The panel's version gallery: one thumbnail per version in a "Versions" listbox.
+  const gallery = page.getByRole('listbox', { name: 'Versions', exact: true });
+  const version = name => gallery.getByRole('option', { name, exact: true });
+  const selected = name => gallery.getByRole('option', { name, exact: true, selected: true }).waitFor();
   await page.getByRole('slider', { name: 'Radius', exact: true }).focus();
   await page.keyboard.press('ArrowRight');
   assert.equal((await values()).radius, 25);
@@ -57,19 +63,22 @@ try {
   assert.equal((await values()).motion.transition.ease[0], .26);
   await page.getByRole('button', { name: 'Motion', exact: true }).click();
   await page.getByRole('button', { name: 'Actions', exact: true }).click();
-  await page.getByRole('button', { name: 'Replay', exact: true }).click();
+  // The panel's action reads "Replay"; the dock's replay button is an icon that 3.0 also names Replay.
+  await page.getByRole('button', { name: 'Replay', exact: true }).filter({ hasText: 'Replay' }).click();
   assert.equal(await page.getByRole('status', { name: 'Last action' }).textContent(), 'actions.replay');
   await page.evaluate(() => window.demo.timeline.pause());
   // Edits made before saving go with the new version, and the version they
   // were made on keeps what it held. After that, each version keeps its own.
-  await page.getByRole('button', { name: 'Versions', exact: true }).first().click();
-  await page.getByRole('menuitem', { name: 'New version', exact: true }).click();
+  await page.getByRole('button', { name: 'New version', exact: true }).click();
+  await selected('V2');
+  // New version stays disabled until the capture has flown into its thumbnail.
+  await page.getByRole('button', { name: 'New version', exact: true, disabled: false }).waitFor();
   await page.evaluate(() => window.demo.kit.setValue('radius', 50));
-  await page.getByRole('button', { name: 'Versions', exact: true }).first().click();
-  await page.getByRole('menuitemradio', { name: 'V1', exact: true }).click();
+  await version('V1').click();
+  await selected('V1');
   assert.equal((await values()).radius, 24);
-  await page.getByRole('button', { name: 'Versions', exact: true }).first().click();
-  await page.getByRole('menuitemradio', { name: 'V2', exact: true }).click();
+  await version('V2').click();
+  await selected('V2');
   assert.equal((await values()).radius, 50);
   await page.getByRole('button', { name: 'Close panel', exact: true }).click();
   assert.equal(await page.locator('.dialkit-panel-inner').getAttribute('data-collapsed'), 'true');
@@ -78,7 +87,7 @@ try {
   await page.keyboard.down('r'); await page.keyboard.press('ArrowRight'); await page.keyboard.up('r');
   assert.equal((await values()).radius, 51);
   // No double keyboard handling with two roots.
-  await page.evaluate(() => { window.extraRoot = DialKit.createDialRoot({ position: 'top-left', versions: 'menu' }); });
+  await page.evaluate(() => { window.extraRoot = DialKit.createDialRoot({ position: 'top-left' }); });
   await page.keyboard.down('r'); await page.keyboard.press('ArrowRight'); await page.keyboard.up('r');
   assert.equal((await values()).radius, 52);
   await page.evaluate(() => window.extraRoot.destroy());
@@ -93,10 +102,11 @@ try {
   assert.ok((await page.locator('.dialkit-panel').boundingBox()).x < 100);
   await bubble.click();
   assert.equal(await bubble.getAttribute('data-collapsed'), 'false');
-  await page.getByRole('button', { name: 'Close panel', exact: true }).click();
+  // Opened in the left corner, the panel overlaps the page's own buttons; press the part of Close panel left showing.
+  await page.getByRole('button', { name: 'Close panel', exact: true }).click({ position: { x: 80, y: 16 } });
   await page.getByRole('button', { name: 'Open panel', exact: true }).click();
   // Return the panel to its original corner before using the canvas.
-  await page.evaluate(() => { window.demo.root.destroy(); window.demo.root = DialKit.createDialRoot({ theme: 'dark', versions: 'menu' }); });
+  await page.evaluate(() => { window.demo.root.destroy(); window.demo.root = DialKit.createDialRoot({ theme: 'dark' }); });
   // Timeline transport, clip editing, dragging, and resizing use the same store.
   const ruler = await page.locator('.dialkit-timeline-ruler').boundingBox();
   await page.mouse.click(ruler.x + ruler.width / 2, ruler.y + ruler.height / 2);
@@ -139,7 +149,8 @@ try {
   assert.equal(await page.locator('.dialkit-timeline-horizontal-scroll').isVisible(), false);
   await page.evaluate(() => window.demo.dock.setVisible(false));
   assert.equal(await page.locator('.dialkit-timeline').isVisible(), false);
-  await page.getByRole('button', { name: 'Toggle timeline', exact: true }).click();
+  // Plain JS named this button "Toggle timeline" in 2.x; 3.0 names it by what a press does, as the frameworks always did.
+  await page.getByRole('button', { name: /^(Toggle|Show) timeline$/ }).click();
   assert.equal(await page.locator('.dialkit-timeline').isVisible(), true);
   // Persistence and fresh mount use the same public value shape.
   await page.reload(); await page.waitForFunction(() => window.demo);
@@ -150,7 +161,7 @@ try {
   assert.equal(await page.evaluate(() => DialKit.DialStore.getPanels().length + DialKit.TimelineStore.getTimelines().length), 0);
   await page.keyboard.down('r'); await page.mouse.wheel(0, -100); await page.keyboard.up('r');
   // Root membership and inline/light rendering tolerate dynamic registration.
-  await page.goto(url + '&inline&theme=light'); await page.waitForFunction(() => window.demo);
+  await page.goto(url + '?inline&theme=light'); await page.waitForFunction(() => window.demo);
   await page.evaluate(() => { window.second = DialKit.createDialKit('Second', { speed: 1 }); });
   assert.equal(await page.locator('.dialkit-panel').getAttribute('data-multiple'), 'true');
   await page.getByRole('button', { name: 'Second', exact: true }).click();
