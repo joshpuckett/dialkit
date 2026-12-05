@@ -8,7 +8,7 @@ import { ShortcutListener } from './ShortcutListener';
 import { RootPanel } from './RootPanel';
 import { Panel } from './Panel';
 import { TimelineToggleButton } from './Timeline/TimelineToggleButton';
-import type { DialVersions } from '../../versions/gallery';
+import { warnVersionsMenu, type DialVersions } from '../../versions/gallery';
 import {
   blockPanelDragClick,
   clampPanelOffset,
@@ -41,7 +41,7 @@ interface DialRootProps {
   mode?: DialMode;
   theme?: DialTheme;
   productionEnabled?: boolean;
-  /** How saved versions appear: captured thumbnails (default), or a menu. */
+  /** @deprecated Ignored: panels always show the version gallery. */
   versions?: DialVersions;
   onOpenChange?: (open: boolean) => void;
 }
@@ -56,6 +56,7 @@ export function DialRoot(props: DialRootProps) {
 }
 
 function DialRootInner(props: DialRootProps) {
+  warnVersionsMenu(props.versions);
   const panels = fromStore(
     () => DialStore.getPanels('panel'),
     (notify) => DialStore.subscribeGlobal(notify)
@@ -264,7 +265,6 @@ function DialRootInner(props: DialRootProps) {
                     defaultOpen={fallbackOpen()}
                     inline={inline()}
                     toolbarExtra={timelineToggle()}
-                    versions={props.versions}
                     theme={props.theme}
                   />
                 )}
@@ -286,7 +286,6 @@ function DialRootInner(props: DialRootProps) {
                         panel={panelById(id)}
                         defaultOpen={true}
                         variant="section"
-                        versions={props.versions}
                         theme={props.theme}
                       />
                     )}

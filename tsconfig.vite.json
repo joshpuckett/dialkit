@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2022"],
+    "types": ["node"]
+  },
+  "include": ["src/host/**/*", "src/vite/**/*", "src/next/**/*", "src/webpack/**/*", "src/writer/**/*", "src/source/**/*"],
+  "exclude": ["src/writer/client.ts"]
+}

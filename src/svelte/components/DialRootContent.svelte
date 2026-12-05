@@ -4,7 +4,7 @@
   import type { PanelConfig } from 'dialkit/store';
   import { TimelineStore, TimelineUiStore } from 'dialkit/timeline';
   import { themeCSS } from '../theme-css';
-  import type { DialVersions } from '../../version-gallery';
+  import { warnVersionsMenu, type DialVersions } from '../../version-gallery';
   import Portal from '../Portal.svelte';
   import Folder from './Folder.svelte';
   import Panel from './Panel.svelte';
@@ -25,7 +25,7 @@
   } from '../../panel-drag';
   import { startPointerGesture, type StopGesture } from '../../pointer-gesture';
 
-  let { position = 'top-right', defaultOpen = true, mode = 'popover', theme = 'system' as DialTheme, versions = 'thumbnails', onOpenChange } = $props<{
+  let { position = 'top-right', defaultOpen = true, mode = 'popover', theme = 'system' as DialTheme, versions, onOpenChange } = $props<{
     position?: DialPosition;
     defaultOpen?: boolean;
     mode?: DialMode;
@@ -33,6 +33,7 @@
     versions?: DialVersions;
     onOpenChange?: (open: boolean) => void;
   }>();
+  warnVersionsMenu(untrack(() => versions));
 
   const inline = $derived(mode === 'inline');
   let shellOpen = $state(untrack(() => mode === 'inline' || defaultOpen));
@@ -261,7 +262,6 @@
                     {panel}
                     defaultOpen={true}
                     variant="section"
-                    {versions}
                     {theme}
                   />
                 {/each}
@@ -274,7 +274,6 @@
                 defaultOpen={inline || defaultOpen}
                 {inline}
                 toolbarExtra={timelineCount > 0 ? timelineToolbar : undefined}
-                {versions}
                 {theme}
               />
             {/each}

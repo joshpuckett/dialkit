@@ -59,6 +59,7 @@ export function useDialTimeline<T extends TimelineConfig>(
     if (!mounted) return;
     DialStore.updatePanel(panelId, name, parsed.value.dialConfig, undefined, {
       retainOnUnmount: hasStableId,
+      adoptByName: true,
       legacyId,
       persist: options?.persist,
       kind: 'timeline',
@@ -80,6 +81,7 @@ export function useDialTimeline<T extends TimelineConfig>(
 
     DialStore.registerPanel(panelId, name, parsed.value.dialConfig, undefined, {
       retainOnUnmount: hasStableId,
+      adoptByName: true,
       legacyId,
       persist: options?.persist,
       kind: 'timeline',

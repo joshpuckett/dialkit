@@ -6,7 +6,7 @@ import { TimelineUiStore } from '../store/TimelineUiStore';
 import { isDevDefault } from '../env';
 import { Folder } from './Folder';
 import { Panel } from './Panel';
-import type { DialVersions } from '../versions/gallery';
+import { warnVersionsMenu, type DialVersions } from '../versions/gallery';
 import { ShortcutListener } from './ShortcutListener';
 import { TimelineToggleButton } from './Timeline/TimelineToggleButton';
 import { blockPanelDragClick, clampPanelOffset, getPanelCorner, getPanelDragHandle, getPanelDragOffset, getPanelDragStart, getPanelOriginX, getPanelOriginY, hasPanelDragMoved } from '../panel-drag';
@@ -24,7 +24,7 @@ interface DialRootProps {
   mode?: DialMode;
   theme?: DialTheme;
   productionEnabled?: boolean;
-  /** How saved versions appear: captured thumbnails (default), or a menu. */
+  /** @deprecated Ignored: panels always show the version gallery. */
   versions?: DialVersions;
   onOpenChange?: (open: boolean) => void;
 }
@@ -36,7 +36,8 @@ export function DialRoot({ productionEnabled = isDevDefault, ...props }: DialRoo
   return <DialRootContent {...props} />;
 }
 
-function DialRootContent({ position = 'top-right', defaultOpen = true, mode = 'popover', theme = 'system', versions = 'thumbnails', onOpenChange }: Omit<DialRootProps, 'productionEnabled'>) {
+function DialRootContent({ position = 'top-right', defaultOpen = true, mode = 'popover', theme = 'system', versions, onOpenChange }: Omit<DialRootProps, 'productionEnabled'>) {
+  warnVersionsMenu(versions);
   const [panels, setPanels] = useState<PanelConfig[]>([]);
   const [timelineCount, setTimelineCount] = useState(0);
   const [mounted, setMounted] = useState(false);
@@ -255,7 +256,6 @@ function DialRootContent({ position = 'top-right', defaultOpen = true, mode = 'p
                   panel={panel}
                   defaultOpen={true}
                   variant="section"
-                  versions={versions}
                   theme={theme}
                 />
               ))}
@@ -269,7 +269,6 @@ function DialRootContent({ position = 'top-right', defaultOpen = true, mode = 'p
               defaultOpen={inline || defaultOpen}
               inline={inline}
               toolbarExtra={timelineToggle}
-              versions={versions}
               theme={theme}
             />
           ))

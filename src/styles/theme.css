@@ -25,6 +25,8 @@
   --dial-border: rgba(255, 255, 255, 0.1);
   --dial-border-hover: rgba(255, 255, 255, 0.15);
   --dial-focus-ring: rgba(255, 255, 255, 0.6);
+  /* Quiet button fill (Copy prompt beside Save changes): text colour mixed into transparent. */
+  --dial-quiet-fill: 7%;
 
   /* Timeline clips are light by default; light themes add a dark tint so
      their shape stays distinct from the lane without replacing custom hues. */
@@ -501,6 +503,12 @@
   background: var(--dial-surface);
   border-radius: var(--dial-radius);
   touch-action: none;
+  /* Label and value sit in a row, so a long label truncates instead of running into the value. */
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 0 10px;
+  box-sizing: border-box;
 }
 
 .dialkit-slider-hashmarks {
@@ -553,24 +561,36 @@
 }
 
 .dialkit-slider-label {
-  position: absolute;
-  left: 10px;
-  top: 50%;
-  transform: translateY(calc(-50% - 0.5px));
+  position: relative;
+  min-width: 0;
+  transform: translateY(-0.5px);
   font-size: 13px;
   font-weight: 500;
   color: var(--dial-text-label);
   pointer-events: none;
   transition: color 0.15s;
-  display: inline-flex;
+  display: flex;
   align-items: center;
 }
 
+.dialkit-slider-label-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  /* Hoverable for the full-label tooltip; presses still bubble to the track. */
+  pointer-events: auto;
+}
+
+.dialkit-slider-label .dialkit-shortcut-pill {
+  flex-shrink: 0;
+}
+
 .dialkit-slider-value {
-  position: absolute;
-  right: 12px;
-  top: 50%;
-  transform: translateY(calc(-50% + 0.5px));
+  position: relative;
+  flex-shrink: 0;
+  margin-left: auto;
+  transform: translateY(0.5px);
   font-size: 13px;
   font-weight: 500;
   font-family: 'Geist Mono', monospace;
@@ -586,10 +606,9 @@
 }
 
 .dialkit-slider-input {
-  position: absolute;
-  right: 12px;
-  top: 50%;
-  transform: translateY(-50%);
+  position: relative;
+  flex-shrink: 0;
+  margin-left: auto;
   width: 4ch;
   min-width: 3ch;
   max-width: 6ch;
@@ -906,7 +925,9 @@
   align-items: center;
   gap: 6px;
   height: var(--dial-row-height);
-  margin-bottom: 6px;
+  /* The padding is room for the buttons' focus ring, which is drawn outside them. */
+  padding: 4px;
+  margin: -4px -4px 2px;
   min-width: 0;
   overflow: hidden;
 }
@@ -917,6 +938,9 @@
   gap: 6px;
   width: 100%;
   height: var(--dial-row-height);
+  /* Room for the buttons' focus ring at the sides (the section header adds it above and below). */
+  padding-inline: 4px;
+  margin-inline: -4px;
   min-width: 0;
   overflow: hidden;
 }
@@ -960,43 +984,6 @@
   background: var(--dial-surface-subtle);
   color: var(--dial-text-secondary);
   font-size: 12px;
-}
-
-.dialkit-toolbar-copy {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: var(--dial-row-height);
-  padding: 0 12px;
-  flex-shrink: 0;
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--dial-text-label);
-  background: var(--dial-surface);
-  border: none;
-  border-radius: var(--dial-radius);
-  cursor: pointer;
-  transition: background 0.15s;
-}
-
-.dialkit-toolbar-copy:hover {
-  background: var(--dial-surface-hover);
-}
-
-.dialkit-toolbar-copy-icon-wrap {
-  position: relative;
-  width: 16px;
-  height: 16px;
-  flex-shrink: 0;
-}
-
-.dialkit-toolbar-copy-icon {
-  position: absolute;
-  inset: 0;
-  width: 16px;
-  height: 16px;
 }
 
 /* Text Control */
@@ -1776,6 +1763,7 @@
   --dial-border: rgba(0, 0, 0, 0.1);
   --dial-border-hover: rgba(0, 0, 0, 0.15);
   --dial-focus-ring: rgba(0, 0, 0, 0.55);
+  --dial-quiet-fill: 5%;
 
   --dial-timeline-clip-overlay: rgba(0, 0, 0, 0.28);
 
@@ -1824,6 +1812,7 @@
     --dial-border: rgba(0, 0, 0, 0.1);
     --dial-border-hover: rgba(0, 0, 0, 0.15);
     --dial-focus-ring: rgba(0, 0, 0, 0.55);
+  --dial-quiet-fill: 5%;
 
     --dial-timeline-clip-overlay: rgba(0, 0, 0, 0.28);
 
@@ -2650,18 +2639,17 @@
   .dialkit-root { --dial-focus-ring: Highlight; }
 }
 
-/* Primary panel copy action */
-.dialkit-toolbar-primary {
-  background: var(--dial-text-root);
-  color: var(--dial-glass-bg);
-}
-
-.dialkit-toolbar-primary:hover {
-  background: color-mix(in srgb, var(--dial-text-root) 88%, var(--dial-glass-bg));
-}
-
-.dialkit-toolbar-primary svg {
-  color: inherit;
+/* Read by screen readers only: Save changes and Copy prompt announce their results here. */
+.dialkit-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 
 .dialkit-preset-check {
@@ -2718,19 +2706,9 @@
   border-bottom: 1px solid var(--dial-border);
 }
 
-.dialkit-folder[data-version-overview] .dialkit-toolbar-add[data-wide="true"] {
+.dialkit-folder[data-version-overview] [data-version-action] {
   opacity: 0.35;
   pointer-events: none;
-}
-
-.dialkit-toolbar-add[data-wide="true"] {
-  flex: 1;
-  transition: opacity 0.15s ease;
-  width: auto;
-  gap: 8px;
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 500;
 }
 
 .dialkit-versions-strip {
@@ -2903,7 +2881,8 @@ span.dialkit-version-thumb-label {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 32px;
+  /* As tall as the toolbar row above, so the grid button squares up with Copy prompt. */
+  height: var(--dial-row-height);
   padding: 0 10px;
   font-family: inherit;
   font-size: 12px;
@@ -2937,7 +2916,7 @@ span.dialkit-version-thumb-label {
 }
 
 .dialkit-versions-button[data-icon="true"] {
-  flex: 0 0 32px;
+  flex: 0 0 var(--dial-row-height);
   padding: 0;
 }
 
@@ -3178,4 +3157,302 @@ span.dialkit-version-thumb-label {
 .dialkit-version-overlay-close svg {
   width: 14px;
   height: 14px;
+}
+
+/* ---------------------------------------------------------------------------
+   Save changes and Copy prompt (source-actions.ts). Panel toolbar: a wide Save
+   changes and a square Copy prompt, mirroring New version and the grid button
+   below; Copy prompt alone fills the row. Timeline dock: two icon buttons.
+   Save changes shows while dialkit/vite is connected; Copy prompt is primary
+   alone or while it offers a copy, and quiet beside Save otherwise.
+   --------------------------------------------------------------------------- */
+
+.dialkit-actions-host {
+  display: contents;
+}
+
+.dialkit-action {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: var(--dial-row-height);
+  height: var(--dial-row-height);
+  margin: 0;
+  padding: 0;
+  flex-shrink: 0;
+  border: none;
+  border-radius: var(--dial-radius);
+  font-family: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 150ms ease, opacity 150ms ease, transform 150ms cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+
+.dialkit-action[data-wide] {
+  flex: 1 1 0;
+  min-width: 0;
+  width: auto;
+  padding: 0 8px;
+  font-size: 13px;
+  font-weight: 500;
+  overflow: hidden;
+}
+
+.dialkit-action[data-fill="primary"] {
+  background-color: var(--dial-text-root);
+  color: var(--dial-glass-bg);
+}
+
+.dialkit-action[data-fill="quiet"] {
+  background-color: color-mix(in srgb, var(--dial-text-root) var(--dial-quiet-fill), transparent);
+  color: var(--dial-text-primary);
+}
+
+.dialkit-action[data-fill="primary"]:hover {
+  background-color: color-mix(in srgb, var(--dial-text-root) 80%, var(--dial-glass-bg));
+}
+
+.dialkit-action[data-fill="quiet"]:hover {
+  background-color: color-mix(in srgb, var(--dial-text-root) calc(var(--dial-quiet-fill) * 2), transparent);
+}
+
+.dialkit-action:active:not([aria-disabled="true"]) {
+  transform: scale(0.9);
+}
+
+.dialkit-action[data-wide]:active:not([aria-disabled="true"]) {
+  transform: scale(0.98);
+}
+
+/* Keyboard focus: drawn outside the fill, so it shows on both fills in both themes. */
+.dialkit-root .dialkit-action:focus-visible {
+  outline: 2px solid var(--dial-focus-ring);
+  outline-offset: 2px;
+}
+
+/* Nothing to save: aria-disabled, dimmed, no hover (the version gallery owns the real disabled). */
+.dialkit-action[aria-disabled="true"] {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.dialkit-action[data-fill="primary"][aria-disabled="true"]:hover {
+  background-color: var(--dial-text-root);
+}
+
+.dialkit-action[aria-busy="true"] {
+  cursor: progress;
+}
+
+/* The face: icon and label as one centred group. During a swap the old and new
+   faces share one grid cell, each centred, so nothing moves sideways. */
+.dialkit-action-stack {
+  display: grid;
+  grid-template-columns: minmax(0, auto);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.dialkit-action-face {
+  grid-area: 1 / 1;
+  justify-self: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+.dialkit-action[data-wide] .dialkit-action-face {
+  gap: 8px;
+}
+
+.dialkit-action-face[data-leaving] {
+  pointer-events: none;
+}
+
+.dialkit-action .dialkit-action-icon {
+  display: block;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: inherit;
+}
+
+.dialkit-action-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+/* Save's label morphs between its states (morph-text.ts): one inline-block per
+   character, so the letters two labels share stay put while the rest fade.
+   Leaving letters are taken out of the line (position: absolute, set by the
+   script) for their fade, so nothing here clips. */
+.dialkit-morph {
+  position: relative;
+  display: inline-block;
+  overflow: visible;
+  white-space: nowrap;
+  /* Not the button's centre: while the width eases, the letters must stay on
+     the box's left edge and ride it, or they jump to the new centre at once. */
+  text-align: left;
+}
+
+.dialkit-morph > span {
+  display: inline-block;
+  white-space: pre;
+}
+
+/* The whole label, for screen readers; the letters themselves are aria-hidden. */
+.dialkit-morph > [data-morph-sr] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  user-select: none;
+}
+
+/* ---------------------------------------------------------------------------
+   The Save changes icon (save-icon.ts). One mark, three poses, keyed off
+   data-state on the <svg>: the same two strokes are the arrowhead, then two
+   lines of code, then the check.
+
+   saving     0ms   arrow presses 1.5px into the page · stem sinks into the head
+             90ms   head opens flat: left arm lies down as the bottom line,
+                    right arm swings up and grows into the top line
+            640ms   loop 1300ms: lines wipe out to the right, type back in
+                    (first retype done at 1630ms: SAVE_MIN_MS in source-apply.ts)
+   saved      0ms   top line swings down into the check's long arm
+             40ms   bottom line swings up into the short arm
+            160ms   page pops
+   --------------------------------------------------------------------------- */
+
+.dialkit-save-icon {
+  overflow: visible;
+}
+
+/* Transforms are in viewBox units: 12 12 is the icon's centre. */
+.dialkit-save-icon :where(g, path) {
+  transform-box: view-box;
+  transform-origin: 12px 12px;
+}
+
+/* Drawable strokes (pathLength="1"). stroke-dashoffset 0 = drawn,
+   1.01 = retracted into the start, -1.01 = retracted into the end. */
+.dialkit-save-stem,
+.dialkit-save-short,
+.dialkit-save-long {
+  stroke-dasharray: 1 2;
+}
+
+/* The mark is drawn where the check sits; as the arrow it is 1px to the right. */
+.dialkit-save-mark {
+  transform: translateX(1px);
+  transition: transform 300ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.dialkit-save-stem {
+  transition: stroke-dashoffset 200ms cubic-bezier(0.2, 0, 0, 1) 140ms, opacity 0s linear 140ms;
+}
+
+/* Both arms turn about the check's vertex, on a spring sampled into linear() (5% overshoot). */
+.dialkit-save-short,
+.dialkit-save-long {
+  transform-origin: 11px 17px;
+  transition:
+    transform 460ms linear(0, 0.064, 0.211, 0.389, 0.563, 0.715, 0.836, 0.925, 0.985, 1.022, 1.04, 1.046, 1.044, 1.038, 1.03, 1.021, 1.014, 1.008, 1.004, 1.001, 0.999, 0.998, 0.998, 0.998, 1),
+    stroke-dashoffset 300ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* Idle: the arrowhead's right arm, shorter and a touch steeper than the check's. */
+.dialkit-save-long {
+  transform: rotate(3.37deg);
+  stroke-dashoffset: 0.413;
+}
+
+.dialkit-save-icon:is([data-state="saving"], [data-state="saved"]) .dialkit-save-mark {
+  transform: none;
+}
+
+.dialkit-save-icon:is([data-state="saving"], [data-state="saved"]) .dialkit-save-stem {
+  stroke-dashoffset: 1.01;
+  opacity: 0;
+  transition: stroke-dashoffset 160ms cubic-bezier(0.5, 0, 1, 0.7), opacity 0s linear 160ms;
+}
+
+.dialkit-save-icon[data-state="saving"] .dialkit-save-dip {
+  animation: dialkit-save-dip 420ms both;
+}
+
+/* Saving: the top line, 9,13 → 15,13. */
+.dialkit-save-icon[data-state="saving"] .dialkit-save-long {
+  transform: translate(-2px, -4px) rotate(48.37deg);
+  stroke-dashoffset: 0;
+  transition-delay: 90ms;
+  animation: dialkit-save-line-top 1300ms 640ms infinite;
+}
+
+/* Saving: the bottom line, 9,16.5 → 12.5,16.5. */
+.dialkit-save-icon[data-state="saving"] .dialkit-save-short {
+  transform: translate(1.54px, -0.5px) rotate(-45deg);
+  transition-delay: 90ms;
+  animation: dialkit-save-line-bottom 1300ms 640ms infinite;
+}
+
+.dialkit-save-icon[data-state="saved"] .dialkit-save-long {
+  transform: none;
+  stroke-dashoffset: 0;
+}
+
+.dialkit-save-icon[data-state="saved"] .dialkit-save-short {
+  transition-delay: 40ms;
+}
+
+.dialkit-save-icon[data-state="saved"] .dialkit-save-pop {
+  animation: dialkit-save-pop 440ms 160ms both;
+}
+
+@keyframes dialkit-save-dip {
+  0% { transform: translateY(0); animation-timing-function: cubic-bezier(0.5, 0, 1, 0.7); }
+  32% { transform: translateY(1.5px); animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  100% { transform: translateY(0); }
+}
+
+/* The lines wipe out to the right, then type back in from the left, top line first. */
+@keyframes dialkit-save-line-top {
+  0% { stroke-dashoffset: 0; animation-timing-function: cubic-bezier(0.5, 0, 1, 0.7); }
+  16% { stroke-dashoffset: -1.01; animation-timing-function: step-end; }
+  26% { stroke-dashoffset: 1.01; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  54%, 100% { stroke-dashoffset: 0; }
+}
+
+/* The bottom line's path runs right to left, so its signs are flipped. */
+@keyframes dialkit-save-line-bottom {
+  0%, 6% { stroke-dashoffset: 0; animation-timing-function: cubic-bezier(0.5, 0, 1, 0.7); }
+  22% { stroke-dashoffset: 1.01; animation-timing-function: step-end; }
+  48% { stroke-dashoffset: -1.01; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  76%, 100% { stroke-dashoffset: 0; }
+}
+
+@keyframes dialkit-save-pop {
+  0% { transform: scale(1); animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+  38% { transform: scale(1.09); animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1); }
+  100% { transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialkit-save-icon * {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+  }
 }

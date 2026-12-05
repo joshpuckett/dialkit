@@ -2,25 +2,49 @@
 
 Live controls for tuning interfaces. Adjust values, compare versions, and edit animation timing in your running app.
 
-Works with React, Solid, Svelte, Vue, and plain JavaScript. The vanilla adapter has no runtime dependencies.
+Works with React, Solid, Svelte, Vue, Lit, and plain JavaScript, with no runtime dependencies of its own.
 
 <img src="https://joshpuckett.me/images/dialkit.png" alt="DialKit parameter panel" width="100%" />
 
-[Quick start](#quick-start) · [Controls](#controls) · [Panel API](#panel-api) · [Timeline](#timeline) · [Reference](https://github.com/joshpuckett/dialkit/blob/main/docs/reference.md)
+[Quick start](#quick-start) · [Controls](#controls) · [Panel API](#panel-api) · [Timeline](#timeline) · [Save changes](#save-changes) · [Reference](https://github.com/joshpuckett/dialkit/blob/main/docs/reference.md)
 
 ## Quick start
 
-Install the adapter's dependencies in your existing app:
+| Adapter | Install | Import from | Requires |
+| --- | --- | --- | --- |
+| [React](#react) | `npm install dialkit motion` | `dialkit` | React 18+ |
+| [Solid](#solid) | `npm install dialkit motion` | `dialkit/solid` | Solid 1.6+ |
+| [Svelte](#svelte) | `npm install dialkit` | `dialkit/svelte` | Svelte 5.8+ |
+| [Vue](#vue) | `npm install dialkit motion motion-v` | `dialkit/vue` | Vue 3.3+ |
+| [Lit](#lit) | `npm install dialkit lit` | `dialkit/lit` | Lit 3+ |
+| [Plain JavaScript](#plain-javascript) | `npm install dialkit` | `dialkit/vanilla` | — |
 
-| Adapter | Install | Import from |
+Then add one line to your project so the panel can save tuned values into your code. You do this once; after that a small helper starts and stops with your dev server.
+
+| Setup | Add | In |
 | --- | --- | --- |
-| [React](#react) | `npm install dialkit motion` | `dialkit` |
-| [Solid](#solid) | `npm install dialkit motion` | `dialkit/solid` |
-| [Svelte](#svelte) | `npm install dialkit` | `dialkit/svelte` |
-| [Vue](#vue) | `npm install dialkit motion motion-v` | `dialkit/vue` |
-| [Plain JavaScript](#plain-javascript) | `npm install dialkit` | `dialkit/vanilla` |
+| Vite, SvelteKit, TanStack Start, SolidStart, React Router | `plugins: [dialkit()]`, imported from `dialkit/vite` | `vite.config` |
+| Nuxt, Astro | `vite: { plugins: [dialkit()] }`, imported from `dialkit/vite` | `nuxt.config`, `astro.config` |
+| Next.js 15 and 16 | `export default withDialKit(nextConfig)`, imported from `dialkit/next` | `next.config` |
+| webpack, Rspack | `plugins: [dialkit()]`, imported from `dialkit/webpack`; webpack also needs `mode: "development"` | Your webpack or Rspack config |
+| Anything else | `dialkit -- <your dev command>` | The `dev` script in `package.json` |
 
-Framework support: React 18+, Solid 1.6+, Svelte 5.8+, and Vue 3.3+. Mount one root to display all registered panels.
+The last row is a fallback that works only when your bundler passes `process.env.DIALKIT_WRITER` to browser code; see [setup](https://github.com/joshpuckett/dialkit/blob/main/docs/reference.md#setup).
+
+For plain Vite:
+
+```ts
+import { defineConfig } from "vite";
+import { dialkit } from "dialkit/vite";
+
+export default defineConfig({
+  plugins: [dialkit()],
+});
+```
+
+When you start the dev server, the terminal prints `[dialkit] Save changes is on`. The helper runs only in development and adds nothing to production builds. You can skip this step: the panel then offers **Copy prompt** instead. See [setup](https://github.com/joshpuckett/dialkit/blob/main/docs/reference.md#setup) for every framework.
+
+Register panels anywhere, and mount one root to display them all.
 
 ### React
 
@@ -36,16 +60,14 @@ export default function App() {
 
   return (
     <>
-      <div style={{ borderRadius: values.radius, background: values.color }}>
-        Card
-      </div>
+      <div style={{ borderRadius: values.radius, background: values.color }}>Card</div>
       <DialRoot />
     </>
   );
 }
 ```
 
-In Next.js App Router, use DialKit in a client component.
+In the Next.js App Router, use DialKit in a client component.
 
 ### Solid
 
@@ -65,8 +87,6 @@ export default function App() {
 }
 ```
 
-Read values through the returned accessor: `values().radius`.
-
 ### Svelte
 
 ```svelte
@@ -80,7 +100,7 @@ Read values through the returned accessor: `values().radius`.
 <DialRoot />
 ```
 
-Values are reactive properties. `DialRoot` injects the styles; no CSS import is needed.
+`DialRoot` injects its own styles.
 
 ### Vue
 
@@ -98,11 +118,30 @@ const values = useDialKit("Card", { radius: [24, 0, 64] });
 </template>
 ```
 
-Values are a computed ref: use `values.value.radius` in script. Templates unwrap the ref automatically.
+`values` is a computed ref, so use `values.value.radius` in script.
+
+### Lit
+
+```ts
+import { LitElement, html } from "lit";
+import { DialKitController } from "dialkit/lit";
+
+class Card extends LitElement {
+  dial = new DialKitController(this, "Card", { radius: [24, 0, 64] });
+
+  render() {
+    return html`
+      <div style="border-radius: ${this.dial.values.radius}px">Card</div>
+      <dialkit-root></dialkit-root>
+    `;
+  }
+}
+customElements.define("x-card", Card);
+```
+
+The controller registers the panel while the element is connected and re-renders it on every change. Importing `dialkit/lit` defines `<dialkit-root>` and `<dialkit-timeline>`. Both inject their own styles, work inside shadow roots, and take the [root settings](#panel-layout) as kebab-case attributes such as `default-open`.
 
 ### Plain JavaScript
-
-Add an element with `id="card"` to your page, then bind its styles:
 
 ```js
 import { createDialKit, createDialRoot } from "dialkit/vanilla";
@@ -117,35 +156,27 @@ kit.subscribe(values => {
 });
 ```
 
-`subscribe` runs immediately and on panel changes. Read a snapshot with `kit.values` or `kit.getValues()`. Call `kit.destroy()` and `root.destroy()` when removing them from the page.
+`subscribe` runs immediately and on every change; `kit.values` reads a snapshot. Call `kit.destroy()` and `root.destroy()` on teardown.
 
-**Without a bundler:** copy `dist/vanilla/browser.global.js` and `dist/vanilla/styles.css` from the package into your project:
+Without a bundler, load `dist/vanilla/browser.global.js`, which exposes a `DialKit` global, and `dist/vanilla/styles.css`. See the [plain HTML example](https://github.com/joshpuckett/dialkit/tree/main/examples/vanilla).
 
-```html
-<link rel="stylesheet" href="./vendor/dialkit/styles.css">
-<div id="card">Card</div>
-<script src="./vendor/dialkit/browser.global.js"></script>
-<script>
-  const root = DialKit.createDialRoot();
-  const kit = DialKit.createDialKit("Card", { radius: [24, 0, 64] });
-  kit.subscribe(values => {
-    document.getElementById("card").style.borderRadius = values.radius + "px";
-  });
-</script>
-```
+### Tune, save, remove
 
-The script and stylesheet work offline. A self-contained ES module is also available at `dist/vanilla/index.js`. Use one entry consistently so the root and controls share the same store.
+DialKit is meant to be temporary:
 
-See the [plain HTML example](https://github.com/joshpuckett/dialkit/tree/main/examples/vanilla).
+1. Tune values in the running app.
+2. Press **Save changes**. DialKit writes the values you changed into the file that declares the panel and leaves the rest of the file alone. Anything it can't write is copied as a prompt for your AI agent.
+3. When you're done, remove DialKit: the panel calls, the root, the helper line, and the package.
+
+Without the helper, step 2 is **Copy prompt**: it copies the values with an instruction your agent can apply, followed by a short request to add the helper line.
 
 ## Controls
 
-Define controls with an object. Keys become labels; returned values keep the same nesting.
+Define controls with an object. Keys become labels, and returned values keep the same nesting.
 
 | Control | Definition | Returned value |
 | --- | --- | --- |
-| Slider | `radius: [24, 0, 64]` | `number` |
-| Slider with step | `radius: [24, 0, 64, 2]` | `number` |
+| Slider | `radius: [24, 0, 64]` or `[24, 0, 64, 2]` with a step | `number` |
 | Inferred slider | `scale: 1.2` | `number` |
 | Toggle | `visible: true` | `boolean` |
 | Text | `title: "Hello"` | `string` |
@@ -158,32 +189,27 @@ Define controls with an object. Keys become labels; returned values keep the sam
 | Action | `replay: { type: "action" }` | Calls `onAction(path)` |
 | Folder | `shadow: { blur: [12, 0, 40] }` | Nested values |
 
-Slider tuples use `[default, min, max, step?]`. Add `_collapsed: true` inside a folder to start it closed. Folder metadata is omitted from returned values.
-
-Spring and easing controls share an editor with **Easing**, **Time**, and **Physics** modes. Color controls accept hex, RGB, HSL, OKLCH, and Display P3. Image controls support local uploads up to 10 MB; files stay in the browser.
-
-See the [control reference](https://github.com/joshpuckett/dialkit/blob/main/docs/reference.md#controls) for configuration and editing details.
+Add `_collapsed: true` inside a folder to start it closed. Colors accept hex, RGB, HSL, OKLCH, and Display P3. Images accept local uploads up to 10 MB, which never leave the browser. See the [control reference](https://github.com/joshpuckett/dialkit/blob/main/docs/reference.md#controls) for every option.
 
 ## Panel API
 
-Each panel takes a name, a control config, and optional settings:
-
 ```ts
-useDialKit(name, config, options);    // React and Vue
-createDialKit(name, config, options); // Solid, Svelte, and vanilla
+useDialKit(name, config, options);                  // React, Vue
+createDialKit(name, config, options);               // Solid, Svelte, vanilla
+new DialKitController(host, name, config, options); // Lit
 ```
 
 | Option | Purpose |
 | --- | --- |
-| `id` | Share values across mounts using a stable panel ID |
-| `persist` | Save values and presets to browser storage; defaults to `false` |
-| `defaultCollapsed` | Override the root's initial open state; `true` starts this panel closed |
+| `id` | Stable panel ID; mounts that share it share values |
+| `persist` | Save values and versions to browser storage; defaults to `false` |
+| `defaultCollapsed` | Start this panel closed, overriding the root's `defaultOpen` |
 | `onAction` | Receive the path of a clicked action, such as `"replay"` |
-| `shortcuts` | Assign shortcuts by control path |
+| `shortcuts` | Assign keyboard shortcuts by control path |
 
 ### Update values from code
 
-Use `useDialKitController` in React or Vue, or `createDialKitController` in Solid or Svelte. Vanilla's `createDialKit` already returns a controller.
+Use `useDialKitController` in React and Vue, or `createDialKitController` in Solid and Svelte. Lit's `DialKitController` and vanilla's `createDialKit` already return controllers.
 
 ```tsx
 const dial = useDialKitController("Card", {
@@ -191,30 +217,25 @@ const dial = useDialKitController("Card", {
   shadow: { blur: [12, 0, 40] },
 });
 
-// In event handlers:
 dial.setValue("radius", 32);
 dial.setValues({ radius: 16, shadow: { blur: 8 } });
 dial.resetValues();
 dial.setOpen(false);
 ```
 
-Read `dial.values` in React, Svelte, and vanilla; `dial.values()` in Solid; or `dial.values.value` in Vue. `getValues()` reads the latest snapshot, and `getOpen()` reads panel state. `resetValues()` restores the config defaults and clears the active preset.
+Read values with `dial.values`, or with `dial.values()` in Solid and `dial.values.value` in Vue.
 
 ### Versions and persistence
 
-**Save version** captures your page, flies the capture into the panel as a thumbnail, and selects the new version. Any edits you've made go with the new version, and the version you were on keeps what it had. Otherwise edits stay with the selected version when you switch away; **V1** holds the editable base values. Click a thumbnail to switch versions, double-click its name to rename it, or hover it to delete. The grid button zooms the page out to every version; pick one to zoom back into it. **Copy** puts the current values and an instruction for applying them to your config on the clipboard.
+**New version** captures a thumbnail of your page and starts a new version that holds your latest edits. **V1** holds the base values. Click a thumbnail to switch, double-click its name to rename it, or open the grid to compare every version. [Save changes](#save-changes) writes the selected version's values into your code, and **Copy prompt** puts them on the clipboard with an instruction for applying them. Captures happen in the browser and never leave it.
 
-Captures are made in the browser with no dependencies and never leave it. WebGL canvases are supported; web fonts render with system fallbacks. For the classic version menu instead, set `versions="menu"` on the root (`createDialRoot({ versions: "menu" })` in vanilla). Timelines always use the menu. Behavior is the same across React, Solid, Svelte, Vue, and vanilla JavaScript.
-
-Use a stable `id` to retain values across unmounts. Add `persist: true` to retain them across page reloads:
+In React, Solid, Svelte, and Vue, values, versions, and thumbnails survive a hot update of the panel's file; when you change a default there, values you haven't tuned take the new one. Values survive unmounts when the panel has a stable `id`. Add `persist: true` to keep values, versions, and thumbnails across reloads as well:
 
 ```tsx
-const values = useDialKit("Card", {
-  radius: [24, 0, 64],
-}, { id: "card", persist: true });
+useDialKit("Card", { radius: [24, 0, 64] }, { id: "card", persist: true });
 ```
 
-Persistence includes values, saved versions, their thumbnails, and the active version. It uses `localStorage` with the key `dialkit:card` in this example. Panel open state stays in memory and is not persisted. See [storage options](https://github.com/joshpuckett/dialkit/blob/main/docs/reference.md#persistence) for custom keys, session storage, and saving values without presets.
+This example saves to `localStorage` under `dialkit:card`. See [persistence](https://github.com/joshpuckett/dialkit/blob/main/docs/reference.md#persistence) for custom keys, session storage, and values-only saves.
 
 ## Panel layout
 
@@ -222,7 +243,7 @@ Persistence includes values, saved versions, their thumbnails, and the active ve
 <DialRoot position="top-right" theme="dark" />
 ```
 
-Floating panels are draggable and collapse to an icon. Multiple registered panels appear as sections in one root. Set `mode="inline"` to fill a container in your layout:
+Floating panels are draggable and collapse to an icon, and every registered panel appears as a section of the one root. Set `mode="inline"` to place the panel in your own layout:
 
 ```tsx
 <aside style={{ width: 300 }}>
@@ -230,28 +251,23 @@ Floating panels are draggable and collapse to an icon. Multiple registered panel
 </aside>
 ```
 
-In vanilla, use `createDialRoot({ mode: "inline", target: container })`.
+In vanilla, pass the container: `createDialRoot({ mode: "inline", target: aside })`. Inline panels and custom layouts also work inside shadow roots.
 
 | Setting | Default | Options |
 | --- | --- | --- |
 | `position` | `"top-right"` | `"top-right"`, `"top-left"`, `"bottom-right"`, `"bottom-left"` |
 | `theme` | `"system"` | `"system"`, `"light"`, `"dark"` |
 | `mode` | `"popover"` | `"popover"`, `"inline"` |
-| `versions` | `"thumbnails"` | `"thumbnails"`, `"menu"` |
-| `defaultOpen` | `true` | Initial root state; a panel's `defaultCollapsed` takes precedence |
-| `onOpenChange` | — | Callback for root open state; `@open-change` in Vue |
+| `defaultOpen` | `true` | Initial open state |
+| `onOpenChange` | — | Open state callback; `@open-change` in Vue, `dialkit-open-change` event in Lit |
+| `productionEnabled` | Development only | Render the editor in production builds; vanilla defaults to `true` |
 
-Framework roots are hidden in production builds unless `productionEnabled` is set to `true`. Vanilla roots are enabled by default; set `productionEnabled: false` to hide them. This setting controls the editor UI, not the code consuming its values.
+`productionEnabled` hides only the editor. Code that reads its values keeps running.
 
 ## Shortcuts
 
-Assign shortcuts to sliders and toggles through panel options:
-
 ```tsx
-const values = useDialKit("Card", {
-  radius: [24, 0, 64],
-  visible: true,
-}, {
+useDialKit("Card", { radius: [24, 0, 64], visible: true }, {
   shortcuts: {
     radius: { key: "r", mode: "fine" },
     visible: { key: "v" },
@@ -259,13 +275,11 @@ const values = useDialKit("Card", {
 });
 ```
 
-Hold **R** and scroll to adjust the radius; press **V** to toggle visibility. Sliders also support holding a key while dragging or moving the pointer, and scrolling without a key. Shortcuts pause while inputs, buttons, or keyboard controls have focus.
-
-Controls support keyboard navigation without assigned shortcuts. Tab to a slider and use arrow keys to adjust it, or press Enter to edit its number. See the [keyboard reference](https://github.com/joshpuckett/dialkit/blob/main/docs/reference.md#keyboard) for the full key map and shortcut options.
+Hold **R** and scroll to adjust the radius, or press **V** to toggle visibility. Shortcuts pause while you type in a field. Every control is also keyboard accessible: Tab to a slider and use the arrow keys, or press Enter to type a value. See the [keyboard reference](https://github.com/joshpuckett/dialkit/blob/main/docs/reference.md#keyboard) for interaction modes and the full key map.
 
 ## Timeline
 
-Define animation clips in code. Use the timeline dock to scrub, zoom, move, and resize them, or edit their values and curves.
+Define animation clips in code, then scrub, zoom, move, and resize them in the dock, or edit their values and curves.
 
 ```tsx
 import { DialTimeline, useDialTimeline } from "dialkit";
@@ -282,48 +296,56 @@ export default function App() {
     },
   });
 
+  const { opacity, y } = timeline.enter.current;
+
   return (
     <>
-      <div style={{
-        opacity: timeline.enter.current.opacity,
-        transform: `translateY(${timeline.enter.current.y}px)`,
-      }}>
-        Card
-      </div>
+      <div style={{ opacity, transform: `translateY(${y}px)` }}>Card</div>
       <DialTimeline />
     </>
   );
 }
 ```
 
-Bind `clip.current` while tuning so your UI follows the playhead. Timelines support sequences, independent property tracks, groups, loops, presets, and persistence.
+| Adapter | Create | Read a clip | Dock |
+| --- | --- | --- | --- |
+| React | `useDialTimeline` | `timeline.enter.current` | `<DialTimeline />` |
+| Solid | `createDialTimeline` | `timeline().enter.current` | `<DialTimeline />` |
+| Svelte | `createDialTimeline` | `timeline.enter.current` | `<DialTimeline />` |
+| Vue | `useDialTimeline` | `timeline.value.enter.current` in script | `<DialTimeline />` |
+| Lit | `new DialTimelineController(this, name, config)` | `timeline.values.enter.current` | `<dialkit-timeline>` |
+| Vanilla | `createDialTimeline` | `timeline.values.enter.current` | `createDialTimelineRoot()` |
 
-| Adapter | Create a timeline | Read a clip |
-| --- | --- | --- |
-| React | `useDialTimeline` | `timeline.enter.current` |
-| Solid | `createDialTimeline` | `timeline().enter.current` |
-| Svelte | `createDialTimeline` | `timeline.enter.current` |
-| Vue | `useDialTimeline` | `timeline.value.enter.current` in script |
-| Vanilla | `createDialTimeline` | `timeline.values.enter.current` or `subscribe(callback)` |
+Timelines support sequences, per-property tracks, groups, loops, versions, and persistence, and expose `play()`, `pause()`, `replay()`, and `seek(seconds)`. Mount one dock for all of them. It works without `DialRoot` and has the same production defaults.
 
-Mount `<DialTimeline />` once, or `createDialTimelineRoot()` in vanilla. The dock works independently of `DialRoot` and follows the same production visibility defaults. Use `play()`, `pause()`, `replay()`, and `seek(seconds)` to control playback.
+The dock has an icon button for **Copy prompt** and, with the helper, one for **Save changes**. Save writes the tuned timings and values into the timeline's config. Before removing DialKit, replace the `current` bindings with your production animation; the Copy prompt includes a handoff note for that. Hiding the dock leaves the timeline running. The [timeline guide](https://github.com/joshpuckett/dialkit/blob/main/docs/timeline.md) covers timing, interpolation, loops, and the dock.
 
-After tuning, use **Copy** to apply the settings to your production animation. Replace the sampled `current` bindings before removing the timeline; hiding the dock alone leaves them running. The [timeline guide](https://github.com/joshpuckett/dialkit/blob/main/docs/timeline.md) covers timing, interpolation, loops, and the dock API.
+## Save changes
+
+With the [helper line](#quick-start) in your project, the panel toolbar shows a wide **Save changes** button and an icon-only **Copy prompt** button. The timeline dock shows both as icons. Without the helper, the toolbar shows a single **Copy prompt** button.
+
+Save changes writes the selected version's values into the file that declares the panel or timeline. It changes only the values that differ from your code and leaves the rest of the file as it was. Saved values become the new defaults, and in React, Solid, Svelte, and Vue the page keeps its values and versions through the hot update.
+
+| Save reads | Meaning |
+| --- | --- |
+| **Save changes** (dimmed) | Every value already matches your code; the tooltip says "No changes to save" |
+| **Saving…** | The values are being written |
+| **Saved** | Every changed value was written |
+| **Saved 3 of 4** | Some values couldn't be written, such as an uploaded image |
+| **Couldn't save** | Nothing was written |
+
+Values Save can't write are copied as a prompt for exactly those values, and the Copy icon shows a check. If the browser blocks that copy, the Copy icon is highlighted for up to ten seconds and one click copies it.
+
+Saving is on by default. To turn it off for everyone, pass `save: false`, as in `dialkit({ save: false })`. To turn it off just for yourself, set `DIALKIT_SAVE=0` when you start the dev server. Either way the panel offers Copy prompt only. See [Save changes](https://github.com/joshpuckett/dialkit/blob/main/docs/reference.md#save-changes) for what it writes, what it leaves to Copy prompt, and troubleshooting.
 
 ## TypeScript and custom layouts
 
-Config and value types are exported from each adapter. Values are inferred from your config; use `satisfies DialConfig` when defining a config separately.
+Each adapter exports its config and value types, and values are inferred from your config. Use `satisfies DialConfig` for a config defined separately.
 
-Individual controls and `DialStore` are also exported for custom layouts. Vanilla controls use `mountSlider(host, props)` and similar functions, each returning `update(props)` and `destroy()`. See [custom layouts](https://github.com/joshpuckett/dialkit/blob/main/docs/reference.md#custom-layouts).
+Individual controls and `DialStore` are exported for building your own layout. In vanilla and Lit, `mountSlider(host, props)` and its siblings each return `update(props)` and `destroy()`. See [custom layouts](https://github.com/joshpuckett/dialkit/blob/main/docs/reference.md#custom-layouts).
 
 ## Contributing
 
-- Open an issue before submitting a pull request, and reference it in the PR.
-- Keep each PR focused on one feature or fix.
-- Add dependencies only when necessary, and explain why.
+Open an issue before a pull request and reference it in the PR. Keep each PR to one feature or fix, add dependencies only when necessary, and run `npm run typecheck` and `npm run build` before submitting.
 
-Run `npm run typecheck` and `npm run build` before submitting changes.
-
-Created by [Josh Puckett](https://joshpuckett.me), author of [Interface Craft](https://interfacecraft.dev/).
-
-[MIT License](https://github.com/joshpuckett/dialkit/blob/main/LICENSE).
+Created by [Josh Puckett](https://joshpuckett.me), author of [Interface Craft](https://interfacecraft.dev/). [MIT License](https://github.com/joshpuckett/dialkit/blob/main/LICENSE).

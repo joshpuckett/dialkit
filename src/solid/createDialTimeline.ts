@@ -66,7 +66,7 @@ export function createDialTimeline<T extends TimelineConfig>(
     if (nextSignature !== panelSignature) {
       panelSignature = nextSignature;
       // legacyId is 2.1's generated id, so data it saved for a timeline without an id still loads.
-      const panelOptions = { retainOnUnmount: hasStableId, legacyId: `${currentName}-${instanceId}`, persist, kind: 'timeline' as const };
+      const panelOptions = { retainOnUnmount: hasStableId, adoptByName: true, legacyId: `${currentName}-${instanceId}`, persist, kind: 'timeline' as const };
       untrack(() => {
         if (firstRun) DialStore.registerPanel(panelId, currentName, currentParsed.dialConfig, undefined, panelOptions);
         else DialStore.updatePanel(panelId, currentName, currentParsed.dialConfig, undefined, panelOptions);

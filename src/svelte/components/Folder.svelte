@@ -10,6 +10,7 @@
 
   import type { Snippet } from 'svelte';
   import { ICON_CLOSE, ICON_PANEL, ICON_CHEVRON } from '../../icons';
+  import { getActiveElement } from '../../dom-root';
 
   let {
     title,
@@ -123,7 +124,7 @@
 
   const handleCollapsedTapStart = () => {
     if (isOpen) return;
-    (document.activeElement as HTMLElement | null)?.blur?.();
+    (getActiveElement() as HTMLElement | null)?.blur?.();
     panelScale.set(0.9);
   };
 

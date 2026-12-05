@@ -27,20 +27,19 @@ import {
 } from '../../../timeline-core';
 import type { TimelineClipLoop, TimelineStepStatic } from '../../../timeline-core';
 import { clamp } from '../../../transition-math';
-import { buildCopyInstruction, copyText } from '../../../copy-instruction';
 import { clipAnchorRect, isFloatingControlTarget, returnFocusToClip, type AnchorRect } from '../../../dropdown-position';
 import { startPointerGesture, type StopGesture } from '../../../pointer-gesture';
 import { clampDockHeight, isTimeInView, pressClipFromKey, resizeDockFromKey, seekFromKey, startClipDrag, startScrubGesture, wheelTimeline } from '../../../timeline/adapter';
 import { isDevDefault } from '../../../env';
+import { SourceActions } from '../SourceActions';
 import {
   ICON_CHEVRON,
-  ICON_CHECK,
-  ICON_CLIPBOARD_PLAIN,
   ICON_PAUSE,
   ICON_PLAY,
   ICON_REPLAY,
 } from '../../../icons';
 import { findControl } from '../../../shortcut-utils';
+import { eventOrigin, eventWithin } from '../../../dom-root';
 import { fromStore } from '../../primitives';
 import { ControlRenderer } from '../ControlRenderer';
 import { PresetManager } from '../PresetManager';
@@ -380,7 +379,6 @@ function TimelineSection(props: {
   dockVisible: boolean;
 }) {
   const [open, setOpen] = createSignal(props.defaultOpen);
-  const [copied, setCopied] = createSignal(false);
   const [popover, setPopover] = createSignal<PopoverState | null>(null);
   const [collapsedGroups, setCollapsedGroups] = createSignal(new Set<string>());
   const [expandedTracks, setExpandedTracks] = createSignal(new Set<string>());
@@ -544,17 +542,6 @@ function TimelineSection(props: {
     if (!started) return;
     if (reset) resetView();
     setPopover(null);
-  };
-
-  let copyTimeout: ReturnType<typeof setTimeout> | undefined;
-  onCleanup(() => clearTimeout(copyTimeout));
-
-  const handleCopy = async () => {
-    const normalized = normalizeTimelineValuesForCopy(DialStore.getValues(props.meta.id), props.meta.clips);
-    if (!(await copyText(buildCopyInstruction('createDialTimeline', props.meta.name, normalized)))) return;
-    setCopied(true);
-    clearTimeout(copyTimeout);
-    copyTimeout = setTimeout(() => setCopied(false), 1500);
   };
 
   const popoverClipKey = createMemo(() => popover()?.clip.key);
@@ -838,28 +825,12 @@ function TimelineSection(props: {
             presets={presets()}
             activePresetId={activePresetId()}
           />
-          <button
-            class="dialkit-toolbar-add dialkit-toolbar-primary"
-            onClick={handleCopy}
-            title="Copy parameters"
-            aria-label={copied() ? 'Copied parameters' : 'Copy parameters'}
-          >
-            <span style={{ position: 'relative', width: '16px', height: '16px' }}>
-              <Show
-                when={copied()}
-                fallback={
-                  <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" style={{ ...iconStyle, color: 'inherit' }}>
-                    <path d={ICON_CLIPBOARD_PLAIN.board} stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
-                    <path d={ICON_CLIPBOARD_PLAIN.body} stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-                  </svg>
-                }
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style={{ ...iconStyle, color: 'inherit' }}>
-                  <path d={ICON_CHECK} />
-                </svg>
-              </Show>
-            </span>
-          </button>
+          <SourceActions
+            panelId={props.meta.id}
+            hookName="createDialTimeline"
+            normalizeCopy={(values) => normalizeTimelineValuesForCopy(values, props.meta.clips)}
+            layout="dock"
+          />
           <button
             class="dialkit-timeline-chevron"
             data-open={open()}
@@ -986,10 +957,11 @@ function ClipPopover(props: {
   onMount(() => {
     const updateViewport = () => setViewport(readViewport());
     const outside = (event: PointerEvent) => {
-      const pressed = event.target as HTMLElement;
-      if (element()?.contains(pressed) || isFloatingControlTarget(pressed)) return;
+      const pressed = eventOrigin(event);
+      if (!pressed) return;
+      if (eventWithin(event, element()) || isFloatingControlTarget(pressed)) return;
       // Clips and labels handle their own toggle or switch.
-      if (pressed.closest?.('.dialkit-timeline-clip') || pressed.closest?.('.dialkit-timeline-label')) return;
+      if (pressed.closest('.dialkit-timeline-clip, .dialkit-timeline-label')) return;
       props.onClose();
     };
     // On the window, because Solid delegates to the document: a control's

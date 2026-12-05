@@ -1,6 +1,7 @@
 import { observeDropdownKeyboard } from '../dropdown-keyboard';
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import { eventWithin, getPopupContainer } from '../dom-root';
 import { motion, AnimatePresence } from 'motion/react';
 import { DialStore, ShortcutConfig } from '../store/DialStore';
 
@@ -37,6 +38,8 @@ export function ShortcutsMenu({ panelId }: ShortcutsMenuProps) {
     return stop;
   }, [panelId]);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  // Body, or the trigger's shadow root so the menu keeps that root's styles.
+  const [container, setContainer] = useState<HTMLElement | ShadowRoot | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ top: 0, right: 0 });
 
@@ -45,6 +48,7 @@ export function ShortcutsMenu({ panelId }: ShortcutsMenuProps) {
     if (rect) {
       setPos({ top: rect.bottom + 4, right: window.innerWidth - rect.right });
     }
+    setContainer(getPopupContainer(triggerRef.current));
     setIsOpen(true);
   }, []);
 
@@ -60,11 +64,7 @@ export function ShortcutsMenu({ panelId }: ShortcutsMenuProps) {
     if (!isOpen) return;
 
     const handler = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (
-        triggerRef.current?.contains(target) ||
-        dropdownRef.current?.contains(target)
-      ) return;
+      if (eventWithin(e, triggerRef.current, dropdownRef.current)) return;
       close();
     };
 
@@ -147,7 +147,7 @@ export function ShortcutsMenu({ panelId }: ShortcutsMenuProps) {
             </motion.div>
           )}
         </AnimatePresence>,
-        document.body
+        container ?? document.body
       )}
     </>
   );

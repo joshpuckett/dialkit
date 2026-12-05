@@ -59,6 +59,7 @@ export function useDialKitController<T extends DialConfig>(
   const register = () => {
     DialStore.registerPanel(panelId, name, config, options?.shortcuts, {
       retainOnUnmount: hasStableId,
+      adoptByName: true,
       legacyId,
       persist: options?.persist,
       defaultCollapsed: options?.defaultCollapsed,

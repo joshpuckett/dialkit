@@ -6,6 +6,7 @@ import { isServer } from 'solid-js/web';
 import { animate } from 'motion';
 import { ICON_CLOSE, ICON_PANEL } from '../../icons';
 import type { AnimationHandle } from '../primitives';
+import { getActiveElement } from '../../dom-root';
 
 export interface RootPanelProps {
   title: string;
@@ -206,7 +207,7 @@ export function RootPanel(props: RootPanelProps) {
       data-collapsed={String(!isOpen())}
       onPointerDown={() => {
         if (isOpen()) return;
-        (document.activeElement as HTMLElement)?.blur?.();
+        (getActiveElement() as HTMLElement | null)?.blur?.();
         pressTo(0.9);
       }}
       onPointerUp={() => pressTo(1)}

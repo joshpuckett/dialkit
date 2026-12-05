@@ -3,6 +3,7 @@
 import { DialStore } from './store/DialStore';
 import type { ControlMeta, ShortcutConfig } from './store/DialStore';
 import { callListeners, pageSingleton } from './store/shared';
+import { getActiveElement } from './dom-root';
 
 // ── Math helpers ──
 
@@ -43,7 +44,7 @@ export function snapToDecile(rawValue: number, min: number, max: number): number
 
 /** Typing owns the keyboard and the pointer. */
 export function isInputFocused(): boolean {
-  const el = document.activeElement;
+  const el = getActiveElement();
   if (!el) return false;
   const tag = el.tagName;
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (el as HTMLElement).isContentEditable === true;
@@ -54,7 +55,7 @@ const CONTROL_KEYS = new Set(['Enter', ' ', 'Tab', 'Escape', 'ArrowLeft', 'Arrow
 
 /** A focused control keeps the keys it acts on; every other key is free for shortcuts. */
 function focusedControlUsesKey(key: string): boolean {
-  return CONTROL_KEYS.has(key) && document.activeElement?.closest(CONTROL_SELECTOR) != null;
+  return CONTROL_KEYS.has(key) && getActiveElement()?.closest(CONTROL_SELECTOR) != null;
 }
 
 /** Exactly one declared modifier, or a value no shortcut declares when Ctrl or a

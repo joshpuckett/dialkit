@@ -3,6 +3,7 @@ import { openDropdownOnKey } from '../../control-keyboard';
 import { Teleport, defineComponent, h, ref, watch, type PropType } from 'vue';
 import { AnimatePresence, motion } from 'motion-v';
 import { ICON_CHEVRON, ICON_TRASH, ICON_PLUS, ICON_CHECK } from '../../icons';
+import { eventWithin, getPopupContainer } from '../../dom-root';
 import { DialStore } from '../../store/DialStore';
 import { deleteVersion } from '../../versions/controller';
 import type { Preset } from '../../store/DialStore';
@@ -66,8 +67,7 @@ export const PresetManager = defineComponent({
       if (!open) return;
 
       const handler = (event: MouseEvent) => {
-        const target = event.target as Node;
-        if (triggerRef.value?.contains(target) || dropdownRef.value?.contains(target)) return;
+        if (eventWithin(event, triggerRef.value, dropdownRef.value)) return;
         close();
       };
 
@@ -119,7 +119,8 @@ export const PresetManager = defineComponent({
         }, [h('path', { d: ICON_CHEVRON })]),
       ]),
 
-      h(Teleport, { to: 'body' }, [
+      // Body, or the trigger's shadow root so the menu keeps that root's styles.
+      h(Teleport, { to: triggerRef.value ? getPopupContainer(triggerRef.value) : 'body' }, [
         h(AnimatePresence, null, {
           default: () => isOpen.value
             ? [h(motion.div, {

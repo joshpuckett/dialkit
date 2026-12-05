@@ -7,6 +7,7 @@ import { openDropdownOnKey } from '../../control-keyboard';
   import { dropdownTransition } from './transitions';
   import { getDialKitPortalRoot, getDropdownPosition, observeDropdownPosition, type DropdownPosition } from '../../dropdown-position';
   import { ICON_CHEVRON } from '../../icons';
+  import { eventWithin } from '../../dom-root';
 
   type SelectOption = string | { value: string; label: string };
 
@@ -76,8 +77,7 @@ import { openDropdownOnKey } from '../../control-keyboard';
     const handleViewportChange = () => updatePos();
 
     const handleClick = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (triggerRef?.contains(target) || dropdownRef?.contains(target)) return;
+      if (eventWithin(e, triggerRef, dropdownRef)) return;
       closeDropdown();
     };
 

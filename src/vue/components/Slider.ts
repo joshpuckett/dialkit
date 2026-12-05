@@ -4,6 +4,7 @@ import { animate, motionValue } from 'motion-v';
 import type { ShortcutConfig } from '../../store/DialStore';
 import { decimalsForStep, roundValue, snapToDecile, formatSliderShortcut } from '../../shortcut-utils';
 import { startPointerGesture, type StopGesture } from '../../pointer-gesture';
+import { syncTruncatedTitle } from '../../truncated-title';
 
 const CLICK_THRESHOLD = 3;
 const DEAD_ZONE = 32;
@@ -414,7 +415,10 @@ export const Slider = defineComponent({
           },
         }),
         h('span', { ref: labelRef, class: 'dialkit-slider-label' }, [
-          props.label,
+          h('span', {
+            class: 'dialkit-slider-label-text',
+            onMouseenter: (event: MouseEvent) => syncTruncatedTitle(event.currentTarget as HTMLElement, props.label),
+          }, props.label),
           props.shortcut
             ? h('span', {
                 class: `dialkit-shortcut-pill${props.shortcutActive ? ' dialkit-shortcut-pill-active' : ''}`,

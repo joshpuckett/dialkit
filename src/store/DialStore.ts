@@ -153,6 +153,13 @@ export type DialStorePanelOptions = {
   kind?: 'timeline';
   /** The id DialKit 2.1 generated for a panel without one. What 2.1 saved under it moves to the panel's key. */
   legacyId?: string;
+  /**
+   * For adapters whose hot updates remount a panel under a new generated id (Solid,
+   * Svelte, Vue): a fresh unretained registration may take the state of a like-named
+   * panel released in the same task, when that one opted in too and declares the same
+   * controls (see `releasePanel`).
+   */
+  adoptByName?: boolean;
 };
 
 type PersistConfig = {
@@ -169,6 +176,17 @@ type PersistedPanelState = {
   presets?: Preset[];
   activePresetId?: string | null;
   baseName?: string;
+  /** The config defaults when this was saved, so an untouched value can follow a new default. Older saves lack it. */
+  defaults?: Record<string, DialValue>;
+};
+
+/** An unregistered panel's state, kept for the rest of the task in case it comes straight back. */
+type ReleasedPanel = {
+  name: string | undefined;
+  kind: 'timeline' | undefined;
+  /** Control type by path, to tell a hot-updated declaration from a different one; set when the panel may be adopted by name. */
+  controlTypes?: Map<string, ControlMeta['type']>;
+  state: Map<Map<string, unknown>, unknown>;
 };
 
 // Stable empty object for unregistered panels (React 19 useSyncExternalStore requirement)
@@ -290,7 +308,7 @@ export function cloneDialValue<T>(value: T): T {
   ) as T;
 }
 
-function sameDialValue(previous: unknown, next: unknown): boolean {
+export function sameDialValue(previous: unknown, next: unknown): boolean {
   if (Object.is(previous, next)) return true;
   if (typeof previous !== 'object' || typeof next !== 'object' || previous === null || next === null) return false;
   const previousKeys = Object.keys(previous);
@@ -502,14 +520,29 @@ class DialStoreClass {
   private defaultValues: Map<string, Record<string, DialValue>> = new Map();
   private registrationCounts: Map<string, number> = new Map();
   private retainedPanels: Set<string> = new Set();
+  /** Panels declared with an `id` option. Every adapter retains exactly those, but `persist` retains others too. */
+  private explicitIds: Set<string> = new Set();
   private persistConfigs: Map<string, PersistConfig> = new Map();
   private configSignatures: Map<string, string> = new Map();
   /** Storage keys holding data from a newer DialKit, which this one must not overwrite. */
   private frozenStorageKeys: Set<string> = new Set();
   private listeningToOtherTabs = false;
+  /** State of panels unregistered in the current task, in release order, held out of
+   * sight until a re-registration takes it back or the microtask drops it. */
+  private releasedPanels: Map<string, ReleasedPanel> = new Map();
+  /** Unretained panels registered with `adoptByName`. */
+  private adoptsByName: Set<string> = new Set();
+  /** Where each panel sits in `getPanels`, so one that re-registers or is adopted keeps its place. */
+  private panelOrder: Map<string, number> = new Map();
+  private nextPanelOrder = 0;
+  private panelMoveListeners = new Set<(from: string, to: string) => void>();
 
   registerPanel(id: string, name: string, config: DialConfig, shortcuts?: Record<string, ShortcutConfig>, options: DialStorePanelOptions = {}): void {
     const { controls, controlsByPath, defaultValues } = this.parseConfig(config, shortcuts);
+    this.restoreReleasedPanel(id, name, options, controlsByPath);
+    if (!this.panelOrder.has(id)) this.panelOrder.set(id, this.nextPanelOrder++);
+    if (options.adoptByName) this.adoptsByName.add(id);
+    else this.adoptsByName.delete(id);
     if (!this.panelOpenStates.has(id) && options.defaultCollapsed !== undefined) {
       this.panelOpenStates.set(id, !options.defaultCollapsed);
     }
@@ -531,11 +564,18 @@ class DialStoreClass {
     const persisted = this.loadPersistedPanel(id);
     // Moving to another storage slot replaces what is in memory.
     const moved = keyChanged ? persisted : null;
-    const previousValues = moved?.values ?? this.panels.get(id)?.values ?? this.snapshots.get(id) ?? persisted?.values ?? {};
-    const values = this.reconcileValues(defaultValues, previousValues, controlsByPath);
+    // Each saved state is paired with the defaults it was last reconciled against.
+    const previous = <T>(fromMoved: T | undefined, fromMemory: T | undefined, fromStorage: T | undefined) =>
+      fromMoved !== undefined ? { state: fromMoved, defaults: moved?.defaults }
+        : fromMemory !== undefined ? { state: fromMemory, defaults: this.defaultValues.get(id) }
+          : { state: fromStorage, defaults: persisted?.defaults };
 
-    const previousBaseValues = moved?.baseValues ?? this.baseValues.get(id) ?? persisted?.baseValues ?? persisted?.values ?? {};
-    const baseValues = this.reconcileValues(defaultValues, previousBaseValues, controlsByPath);
+    const previousValues = previous(moved?.values, this.panels.get(id)?.values ?? this.snapshots.get(id), persisted?.values);
+    const values = this.reconcileValues(defaultValues, previousValues.state ?? {}, controlsByPath, previousValues.defaults);
+
+    const previousBaseValues = previous(moved?.baseValues, this.baseValues.get(id), persisted?.baseValues ?? persisted?.values);
+    const baseValues = this.reconcileValues(defaultValues, previousBaseValues.state ?? {}, controlsByPath, previousBaseValues.defaults);
+    const existingPresets = previous(moved?.presets, this.presets.get(id), persisted?.presets);
 
     const panel: PanelConfig = { id, name, controls, values, shortcuts: shortcuts ?? {}, kind: options.kind };
     this.panels.set(id, panel);
@@ -544,9 +584,8 @@ class DialStoreClass {
     this.baseValues.set(id, baseValues);
     this.defaultValues.set(id, defaultValues);
 
-    const existingPresets = moved?.presets ?? this.presets.get(id) ?? persisted?.presets;
-    if (existingPresets) {
-      this.presets.set(id, this.reconcilePresets(existingPresets, defaultValues, controlsByPath));
+    if (existingPresets.state) {
+      this.presets.set(id, this.reconcilePresets(existingPresets.state, defaultValues, controlsByPath, existingPresets.defaults));
     }
     if (moved || (!this.activePreset.has(id) && persisted?.activePresetId !== undefined)) {
       this.activePreset.set(id, persisted?.activePresetId ?? null);
@@ -570,16 +609,23 @@ class DialStoreClass {
     const { controls, controlsByPath, defaultValues } = this.parseConfig(config, shortcuts ?? existing.shortcuts);
     this.configSignatures.set(id, configSignature(config));
     const moved = this.configurePanelRetention(id, name, options) ? this.loadPersistedPanel(id) : null;
-    const nextValues = this.reconcileValues(defaultValues, moved?.values ?? existing.values, controlsByPath);
+    const previousDefaults = this.defaultValues.get(id);
+    const nextValues = moved?.values
+      ? this.reconcileValues(defaultValues, moved.values, controlsByPath, moved.defaults)
+      : this.reconcileValues(defaultValues, existing.values, controlsByPath, previousDefaults);
 
     const nextPanel: PanelConfig = { id, name, controls, values: nextValues, shortcuts: shortcuts ?? existing.shortcuts, kind: options.kind ?? existing.kind };
     this.panels.set(id, nextPanel);
     this.controlsByPanel.set(nextPanel, controlsByPath);
     this.snapshots.set(id, { ...nextValues });
 
-    this.baseValues.set(id, this.reconcileValues(defaultValues, moved?.baseValues ?? this.baseValues.get(id) ?? {}, controlsByPath));
+    this.baseValues.set(id, moved?.baseValues
+      ? this.reconcileValues(defaultValues, moved.baseValues, controlsByPath, moved.defaults)
+      : this.reconcileValues(defaultValues, this.baseValues.get(id) ?? {}, controlsByPath, previousDefaults));
     this.defaultValues.set(id, defaultValues);
-    this.presets.set(id, this.reconcilePresets(moved?.presets ?? this.presets.get(id) ?? [], defaultValues, controlsByPath));
+    this.presets.set(id, moved?.presets
+      ? this.reconcilePresets(moved.presets, defaultValues, controlsByPath, moved.defaults)
+      : this.reconcilePresets(this.presets.get(id) ?? [], defaultValues, controlsByPath, previousDefaults));
     if (moved) {
       this.activePreset.set(id, moved.activePresetId ?? null);
       if (moved.baseName) this.baseNames.set(id, moved.baseName);
@@ -598,6 +644,7 @@ class DialStoreClass {
       return;
     }
 
+    const panel = this.panels.get(id);
     this.registrationCounts.delete(id);
     this.panels.delete(id);
     this.configSignatures.delete(id);
@@ -607,18 +654,82 @@ class DialStoreClass {
     if (this.listeners.get(id)?.size === 0) this.listeners.delete(id);
     if (this.actionListeners.get(id)?.size === 0) this.actionListeners.delete(id);
 
-    if (!this.retainedPanels.has(id)) {
-      this.panelOpenStates.delete(id);
-      this.snapshots.delete(id);
-      this.baseValues.delete(id);
-      this.baseNames.delete(id);
-      this.defaultValues.delete(id);
-      this.presets.delete(id);
-      this.activePreset.delete(id);
-      this.persistConfigs.delete(id);
-    }
+    if (!this.retainedPanels.has(id)) this.releasePanel(id, panel);
+    this.adoptsByName.delete(id);
 
     this.notifyGlobal();
+  }
+
+  /** The state an unretained panel frees on unmount, in one list so release and restore can't drift apart. */
+  private releasablePanelState(): Map<string, unknown>[] {
+    return [
+      this.panelOpenStates, this.snapshots, this.baseValues, this.baseNames,
+      this.defaultValues, this.presets, this.activePreset, this.persistConfigs,
+      this.panelOrder,
+    ];
+  }
+
+  /**
+   * Takes an unretained panel's state out of the store at once, as a real unmount
+   * needs, but only frees it after the current task's synchronous work, so a hot
+   * update keeps an id-less panel's tuning. React tears effects down and runs them
+   * again with the same id (Fast Refresh, StrictMode), which takes the state back by
+   * id. Solid, Svelte and Vue unmount every old instance and then mount new ones with
+   * new generated ids, so their adapters pass `adoptByName`: such a registration with
+   * no state of its own adopts the first panel released with the same option, name and
+   * kind whose controls look like the same declaration (one's paths contain the
+   * other's, shared paths keep their control type, and at least one is shared), so an
+   * edit that adds or removes a control keeps the rest. Several like-named panels pair
+   * up in release order. A different component of the same name (a route swap, an
+   * `{#if}`/`{:else}`) declares other controls and starts fresh; React, plain JS and
+   * Lit never adopt by name, since their ids survive a hot update or the page reloads.
+   * Unmount and remount happen in one synchronous run, and a microtask is the
+   * shortest window that spans it: a remount in a later task starts fresh, while one
+   * in the same run that adopts (a Svelte `{#key}`, a list item replaced by one with
+   * the same controls) carries the state over. A React `key` change gets a new id and
+   * starts fresh.
+   */
+  private releasePanel(id: string, panel: PanelConfig | undefined): void {
+    const controls = panel && this.adoptsByName.has(id) ? this.controlsByPanel.get(panel) : undefined;
+    const held: ReleasedPanel = {
+      name: panel?.name,
+      kind: panel?.kind,
+      controlTypes: controls && new Map([...controls].filter(([, control]) => control.type !== 'folder').map(([path, control]) => [path, control.type])),
+      state: new Map(),
+    };
+    for (const state of this.releasablePanelState()) {
+      if (!state.has(id)) continue;
+      held.state.set(state, state.get(id));
+      state.delete(id);
+    }
+    this.releasedPanels.delete(id);
+    this.releasedPanels.set(id, held);
+    queueMicrotask(() => {
+      if (this.releasedPanels.get(id) === held) this.releasedPanels.delete(id);
+    });
+  }
+
+  private restoreReleasedPanel(id: string, name: string, options: DialStorePanelOptions, controls: Map<string, ControlMeta>): void {
+    let releasedId = this.releasedPanels.has(id) ? id : undefined;
+    // Only a fresh unretained panel adopts another's state; a retained one keeps its own by id.
+    if (!releasedId && options.adoptByName && !options.retainOnUnmount && !options.persist && !this.registrationCounts.has(id) && !this.snapshots.has(id)) {
+      for (const [otherId, released] of this.releasedPanels) {
+        if (released.name !== name || released.kind !== options.kind || !sameDeclaration(released.controlTypes, controls)) continue;
+        releasedId = otherId;
+        break;
+      }
+    }
+    const held = releasedId && this.releasedPanels.get(releasedId);
+    if (!releasedId || !held) return;
+    this.releasedPanels.delete(releasedId);
+    for (const [state, value] of held.state) state.set(id, value);
+    if (releasedId !== id) callListeners(this.panelMoveListeners, releasedId, id);
+  }
+
+  /** A panel's state was adopted under a new id (see `releasePanel`), so what is keyed by its id elsewhere can follow. */
+  subscribePanelMoves(listener: (from: string, to: string) => void): () => void {
+    this.panelMoveListeners.add(listener);
+    return () => { this.panelMoveListeners.delete(listener); };
   }
 
   /** Undefined delegates the initial state to DialRoot.defaultOpen. */
@@ -891,6 +1002,47 @@ class DialStoreClass {
     return !!panel && !!held && !sameDialValue(panel.values, held);
   }
 
+  /** The values the panel's config declares, as last registered (or as marked by `markApplied`). Read-only. */
+  getDefaults(panelId: string): Readonly<Record<string, DialValue>> | undefined {
+    return this.defaultValues.get(panelId);
+  }
+
+  /** Whether the panel was declared with an `id` option, which then names its call site in source. */
+  hasExplicitId(panelId: string): boolean {
+    return this.explicitIds.has(panelId);
+  }
+
+  /**
+   * Values were written into the panel's source. They become its defaults and the
+   * selected version's values, so the panel reads as clean for them and the hot
+   * update that follows finds every version already reconciled (its previous
+   * default is the new one). Other versions keep what they hold, to switch back
+   * to and apply again.
+   */
+  markApplied(panelId: string, written: Record<string, DialValue>): void {
+    const panel = this.panels.get(panelId);
+    const defaults = this.defaultValues.get(panelId);
+    const controls = panel && this.controlsByPanel.get(panel);
+    if (!panel || !defaults || !controls) return;
+    const applied: Record<string, DialValue> = {};
+    for (const [path, value] of Object.entries(written)) {
+      if (path in defaults && controls.has(path)) applied[path] = cloneDialValue(value);
+    }
+    this.defaultValues.set(panelId, { ...defaults, ...applied });
+    // New objects, as everywhere else, so anything comparing versions by reference sees the change.
+    const activeId = this.activePreset.get(panelId);
+    const presets = this.presets.get(panelId);
+    if (activeId && presets?.some((preset) => preset.id === activeId)) {
+      this.presets.set(panelId, presets.map((preset) => preset.id === activeId
+        ? { ...preset, values: { ...preset.values, ...cloneDialValue(applied) } }
+        : preset));
+    } else if (!activeId) {
+      const base = this.baseValues.get(panelId);
+      if (base) this.baseValues.set(panelId, { ...base, ...cloneDialValue(applied) });
+    }
+    this.commit(panelId);
+  }
+
   /** Make the current edits part of the selected version. Leaving a version does this too. */
   keepEdits(panelId: string): void {
     if (this.writeEditsToVersion(panelId)) this.commit(panelId);
@@ -992,6 +1144,8 @@ class DialStoreClass {
   private configurePanelRetention(id: string, name: string, options: DialStorePanelOptions): boolean {
     const previous = this.persistConfigs.get(id);
     if (options.retainOnUnmount) this.retainedPanels.add(id);
+    if (options.retainOnUnmount) this.explicitIds.add(id);
+    else this.explicitIds.delete(id);
 
     const persistConfig = this.normalizePersistConfig(id, name, options);
     if (persistConfig) {
@@ -1007,10 +1161,14 @@ class DialStoreClass {
       (previous.key !== persistConfig.key || previous.storage !== persistConfig.storage));
   }
 
+  /** `previousDefaults` are the defaults `previousValues` were reconciled against; without
+   * them (a first registration, or data saved before they were stored) every value that
+   * fits is kept. */
   private reconcileValues(
     defaultValues: Record<string, DialValue>,
     previousValues: Record<string, DialValue>,
-    controlsByPath: Map<string, ControlMeta>
+    controlsByPath: Map<string, ControlMeta>,
+    previousDefaults?: Record<string, DialValue>
   ): Record<string, DialValue> {
     const nextValues: Record<string, DialValue> = {};
 
@@ -1018,7 +1176,8 @@ class DialStoreClass {
       nextValues[path] = cloneDialValue(this.normalizePreservedValue(
         previousValues[path],
         defaultValue,
-        controlsByPath.get(path)
+        controlsByPath.get(path),
+        previousDefaults?.[path]
       ));
     }
 
@@ -1028,11 +1187,12 @@ class DialStoreClass {
   private reconcilePresets(
     presets: Preset[],
     defaultValues: Record<string, DialValue>,
-    controlsByPath: Map<string, ControlMeta>
+    controlsByPath: Map<string, ControlMeta>,
+    previousDefaults?: Record<string, DialValue>
   ): Preset[] {
     return presets.map((preset) => ({
       ...preset,
-      values: this.reconcileValues(defaultValues, preset.values, controlsByPath),
+      values: this.reconcileValues(defaultValues, preset.values, controlsByPath, previousDefaults),
     }));
   }
 
@@ -1091,6 +1251,7 @@ class DialStoreClass {
         presets,
         activePresetId: presets.some(preset => preset.id === parsed.activePresetId) ? parsed.activePresetId as string : null,
         baseName: config.presets && typeof parsed.baseName === 'string' ? parsed.baseName : undefined,
+        defaults: isRecord(parsed.defaults) ? parsed.defaults as Record<string, DialValue> : undefined,
       };
     } catch {
       return null;
@@ -1124,7 +1285,7 @@ class DialStoreClass {
     const values = this.snapshots.get(id) ?? this.panels.get(id)?.values;
     if (!values) return;
 
-    const state: PersistedPanelState = { version: 1, values };
+    const state: PersistedPanelState = { version: 1, values, defaults: this.defaultValues.get(id) };
     if (config.presets) {
       state.baseValues = this.baseValues.get(id) ?? values;
       state.presets = this.presets.get(id) ?? [];
@@ -1178,9 +1339,10 @@ class DialStoreClass {
       this.baseNames.delete(id);
       return;
     }
-    panel.values = this.reconcileValues(defaults, persisted.values ?? {}, controls);
-    this.baseValues.set(id, this.reconcileValues(defaults, persisted.baseValues ?? {}, controls));
-    this.presets.set(id, this.reconcilePresets(persisted.presets ?? [], defaults, controls));
+    // Another tab's untouched values follow this tab's own defaults.
+    panel.values = this.reconcileValues(defaults, persisted.values ?? {}, controls, persisted.defaults);
+    this.baseValues.set(id, this.reconcileValues(defaults, persisted.baseValues ?? {}, controls, persisted.defaults));
+    this.presets.set(id, this.reconcilePresets(persisted.presets ?? [], defaults, controls, persisted.defaults));
     this.activePreset.set(id, persisted.activePresetId ?? null);
     if (persisted.baseName) this.baseNames.set(id, persisted.baseName);
     this.snapshots.set(id, { ...panel.values });
@@ -1206,7 +1368,8 @@ class DialStoreClass {
   }
 
   private notifyGlobal(): void {
-    this.panelsSnapshot = Array.from(this.panels.values());
+    const order = (panel: PanelConfig) => this.panelOrder.get(panel.id) ?? Infinity;
+    this.panelsSnapshot = Array.from(this.panels.values()).sort((a, b) => order(a) - order(b));
     this.standardPanelsSnapshot = this.panelsSnapshot.filter((panel) => panel.kind !== 'timeline');
     this.timelinePanelsSnapshot = this.panelsSnapshot.filter((panel) => panel.kind === 'timeline');
     callListeners(this.globalListeners);
@@ -1294,14 +1457,28 @@ class DialStoreClass {
   private normalizePreservedValue(
     existingValue: DialValue | undefined,
     defaultValue: DialValue,
-    control: ControlMeta | undefined
+    control: ControlMeta | undefined,
+    previousDefault?: DialValue
   ): DialValue {
     // An authored default is honored as written, even when it is off the step grid.
-    if (existingValue === undefined || !control || sameDialValue(existingValue, defaultValue)) {
+    // A value still at the previous default was never tuned, so it follows the new one.
+    if (
+      existingValue === undefined || !control || sameDialValue(existingValue, defaultValue) ||
+      (previousDefault !== undefined && sameDialValue(existingValue, previousDefault))
+    ) {
       return defaultValue;
     }
     return coerceControlValue(existingValue, control) ?? defaultValue;
   }
+}
+
+/** Whether a released panel's controls and a newcomer's look like one declaration before and after an edit. */
+function sameDeclaration(released: Map<string, ControlMeta['type']> | undefined, controls: Map<string, ControlMeta>): boolean {
+  if (!released) return false;
+  const paths = [...controls].filter(([, control]) => control.type !== 'folder').map(([path]) => path);
+  const shared = paths.filter((path) => released.has(path));
+  if (!shared.length || shared.some((path) => released.get(path) !== controls.get(path)?.type)) return false;
+  return shared.length === paths.length || shared.length === released.size;
 }
 
 function configSignature(config: DialConfig): string {

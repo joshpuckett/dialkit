@@ -1,6 +1,7 @@
 import { observeDropdownKeyboard } from '../../dropdown-keyboard';
 import { defineComponent, h, watch, onMounted, onUnmounted, ref, Teleport, type PropType } from 'vue';
 import { DialStore, ShortcutConfig } from '../../store/DialStore';
+import { eventWithin, getPopupContainer } from '../../dom-root';
 
 function formatShortcutKey(sc: ShortcutConfig): string {
   if (!sc.key) return '\u2014';
@@ -68,11 +69,7 @@ export const ShortcutsMenu = defineComponent({
 
     const addOutsideClickListener = () => {
       mousedownHandler = (e: MouseEvent) => {
-        const target = e.target as Node;
-        if (
-          triggerRef.value?.contains(target) ||
-          dropdownRef.value?.contains(target)
-        ) return;
+        if (eventWithin(e, triggerRef.value, dropdownRef.value)) return;
         close();
       };
       document.addEventListener('mousedown', mousedownHandler);
@@ -147,7 +144,7 @@ export const ShortcutsMenu = defineComponent({
           ]),
         ]),
         isOpen.value
-          ? h(Teleport, { to: 'body' }, [
+          ? h(Teleport, { to: triggerRef.value ? getPopupContainer(triggerRef.value) : 'body' }, [
               h('div', {
                 ref: dropdownRef,
                 class: 'dialkit-root dialkit-shortcuts-dropdown',

@@ -2,6 +2,7 @@ import { observeDropdownKeyboard } from '../dropdown-keyboard';
 import { openDropdownOnKey } from '../control-keyboard';
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import { eventWithin, getPopupContainer } from '../dom-root';
 import { motion, AnimatePresence } from 'motion/react';
 import { DialStore, Preset } from '../store/DialStore';
 import { deleteVersion } from '../versions/controller';
@@ -17,6 +18,8 @@ interface PresetManagerProps {
 export function PresetManager({ panelId, presets, activePresetId, onAdd }: PresetManagerProps) {
   const [isOpen, setIsOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  // Body, or the trigger's shadow root so the menu keeps that root's styles.
+  const [container, setContainer] = useState<HTMLElement | ShadowRoot | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ top: 0, left: 0, width: 0 });
 
@@ -27,6 +30,7 @@ export function PresetManager({ panelId, presets, activePresetId, onAdd }: Prese
     if (rect) {
       setPos({ top: rect.bottom + 4, left: rect.left, width: rect.width });
     }
+    setContainer(getPopupContainer(triggerRef.current));
     setIsOpen(true);
   }, []);
 
@@ -42,11 +46,7 @@ export function PresetManager({ panelId, presets, activePresetId, onAdd }: Prese
     if (!isOpen) return;
 
     const handler = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (
-        triggerRef.current?.contains(target) ||
-        dropdownRef.current?.contains(target)
-      ) return;
+      if (eventWithin(e, triggerRef.current, dropdownRef.current)) return;
       close();
     };
 
@@ -149,7 +149,7 @@ export function PresetManager({ panelId, presets, activePresetId, onAdd }: Prese
             </motion.div>
           )}
         </AnimatePresence>,
-        document.body
+        container ?? document.body
       )}
     </div>
   );

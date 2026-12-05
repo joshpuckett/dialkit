@@ -4,6 +4,7 @@ import { motion, useMotionValue, useTransform, animate } from 'motion/react';
 import type { ShortcutConfig } from '../store/DialStore';
 import { decimalsForStep, roundValue, snapToDecile, formatSliderShortcut } from '../shortcut-utils';
 import { startPointerGesture, type StopGesture } from '../pointer-gesture';
+import { syncTruncatedTitle } from '../truncated-title';
 
 interface SliderProps {
   label: string;
@@ -383,7 +384,12 @@ export function Slider({
         />
 
         <span ref={labelRef} className="dialkit-slider-label">
-          {label}
+          <span
+            className="dialkit-slider-label-text"
+            onMouseEnter={(e) => syncTruncatedTitle(e.currentTarget, label)}
+          >
+            {label}
+          </span>
           {shortcut && (
             <span className={`dialkit-shortcut-pill${shortcutActive ? ' dialkit-shortcut-pill-active' : ''}`}>
               {formatSliderShortcut(shortcut)}

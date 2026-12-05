@@ -1,5 +1,9 @@
 import { defineConfig } from 'tsup';
 import { solidPlugin } from 'esbuild-plugin-solid';
+import { execFileSync } from 'node:child_process';
+
+// The Svelte and Lit entries import a generated copy of the theme, so it must exist first (also under --watch).
+execFileSync(process.execPath, ['scripts/gen-theme-css.js'], { stdio: 'inherit' });
 
 const externalPackageStorePlugin = {
   name: 'external-package-store',
@@ -8,6 +12,16 @@ const externalPackageStorePlugin = {
       path: 'dialkit/store',
       external: true,
     }));
+  },
+};
+
+// The Node entries import the shared Save changes module as `../host`; it stays a separate file,
+// in the same format as the importing build.
+const nodeHostExternal = {
+  name: 'node-host-external',
+  setup(build: { initialOptions: { format?: string }; onResolve: (options: { filter: RegExp }, callback: () => { path: string; external: boolean }) => void }) {
+    const ext = build.initialOptions.format === 'cjs' ? 'cjs' : 'js';
+    build.onResolve({ filter: /^\.\.\/host$/ }, () => ({ path: `../host/index.${ext}`, external: true }));
   },
 };
 
@@ -53,6 +67,9 @@ export default defineConfig([
       'shortcut-utils': 'src/shortcut-utils.ts',
       'pointer-gesture': 'src/pointer-gesture.ts',
       'version-gallery': 'src/version-gallery.ts',
+      'dom-root': 'src/dom-root.ts',
+      'truncated-title': 'src/truncated-title.ts',
+      'source-actions': 'src/source-actions.ts',
     },
     format: ['esm'],
     dts: true,
@@ -120,5 +137,60 @@ export default defineConfig([
     sourcemap: true,
     external: ['vue', 'motion-v'],
     tsconfig: 'tsconfig.vue.json',
+  },
+  // Save changes, Node side. dist/host holds the source rewriter (with the parser bundled, so users
+  // install nothing more), the shared host rules and the standalone writer, once. The entries users
+  // import (dialkit/vite, dialkit/next, dialkit/webpack, dialkit/writer) and the `dialkit` CLI are
+  // thin and load it from there (nodeHostExternal). Node only, dev server only.
+  {
+    entry: { 'host/index': 'src/host/index.ts' },
+    format: ['esm', 'cjs'],
+    platform: 'node',
+    target: 'node18',
+    dts: false,
+    splitting: false,
+    sourcemap: true,
+    noExternal: ['@babel/parser'],
+    tsconfig: 'tsconfig.vite.json',
+  },
+  {
+    entry: {
+      'vite/index': 'src/vite/index.ts',
+      'next/index': 'src/next/index.ts',
+      'webpack/index': 'src/webpack/index.ts',
+      'writer/index': 'src/writer/index.ts',
+    },
+    format: ['esm', 'cjs'],
+    platform: 'node',
+    target: 'node18',
+    dts: true,
+    splitting: false,
+    sourcemap: true,
+    external: ['vite'],
+    noExternal: ['magic-string'],
+    tsconfig: 'tsconfig.vite.json',
+    esbuildPlugins: [nodeHostExternal],
+  },
+  {
+    entry: { 'writer/cli': 'src/writer/cli.ts' },
+    format: ['esm'],
+    platform: 'node',
+    target: 'node18',
+    splitting: false,
+    sourcemap: true,
+    tsconfig: 'tsconfig.vite.json',
+    banner: { js: '#!/usr/bin/env node' },
+    esbuildPlugins: [nodeHostExternal],
+  },
+  // Lit build: ESM only, Lit itself stays external.
+  {
+    entry: { index: 'src/lit/index.ts' },
+    outDir: 'dist/lit',
+    format: ['esm'],
+    dts: true,
+    splitting: false,
+    sourcemap: true,
+    external: [/^lit(\/|$)/, /^@lit\//, /^lit-html(\/|$)/, /^lit-element(\/|$)/],
+    tsconfig: 'tsconfig.lit.json',
   },
 ]);

@@ -185,15 +185,33 @@ export type Arrival = { key: string; stage: 'pending' | 'landing' };
  */
 class ArrivalStoreImpl {
   private arrivals = new Map<string, Arrival>();
+  /** Panels remounted under a new id mid-flight: the flight still reports under the old one. */
+  private movedTo = new Map<string, string>();
   private listeners = new Set<() => void>();
+
+  constructor() {
+    // An optional call: an older DialKit store on the page lacks it.
+    DialStore.subscribePanelMoves?.((from, to) => {
+      const arrival = this.arrivals.get(from);
+      if (!arrival) return;
+      this.arrivals.delete(from);
+      for (const [old, current] of this.movedTo) if (current === from) this.movedTo.set(old, to);
+      this.movedTo.set(from, to);
+      this.set(to, arrival);
+    });
+  }
 
   get(panelId: string): Arrival | null {
     return this.arrivals.get(panelId) ?? null;
   }
 
   set(panelId: string, arrival: Arrival | null): void {
-    if (arrival) this.arrivals.set(panelId, arrival);
-    else this.arrivals.delete(panelId);
+    const id = this.movedTo.get(panelId) ?? panelId;
+    if (arrival) this.arrivals.set(id, arrival);
+    else {
+      this.arrivals.delete(id);
+      this.movedTo.delete(panelId);
+    }
     callListeners(this.listeners);
   }
 
@@ -236,12 +254,13 @@ export async function saveVersionWithAppshot(
   if (capture) {
     // Edits made during the capture are saved but aren't in the picture.
     const matches = JSON.stringify(DialStore.getValues(panelId)) === capturedValues;
-    ThumbnailStore.set(panelId, id, capture.thumbnail);
+    const thumbnail = { ...capture.thumbnail, values: capturedValues };
+    ThumbnailStore.set(panelId, id, thumbnail);
     if (!matches) ThumbnailStore.markStale(panelId, id);
     // Without edits the two versions are identical, so this picture fits both.
     // With edits, the previous version keeps its own picture.
     if (matches && !edited && (!ThumbnailStore.get(panelId, previousKey) || ThumbnailStore.isStale(panelId, previousKey))) {
-      ThumbnailStore.set(panelId, previousKey, capture.thumbnail);
+      ThumbnailStore.set(panelId, previousKey, thumbnail);
     }
   }
   if (!appshot || !capture) {

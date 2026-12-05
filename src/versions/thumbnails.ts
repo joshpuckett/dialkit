@@ -13,6 +13,8 @@ export type Thumbnail = {
   width: number;
   height: number;
   capturedAt: number;
+  /** The panel's values when captured (JSON), so a version whose values changed under it reads as missing. Older captures lack it. */
+  values?: string;
 };
 
 export type Capture = {
@@ -36,7 +38,29 @@ type Listener = () => void;
 class ThumbnailStoreImpl {
   private cache = new Map<string, Record<string, Thumbnail>>();
   private stale = new Map<string, Set<string>>();
+  /** Stale versions to recapture once the page settles, kept across a remount under a new id. */
+  private due = new Map<string, Set<string>>();
   private listeners = new Set<Listener>();
+
+  constructor() {
+    // Optional: an older DialKit store on the page lacks it.
+    DialStore.subscribePanelMoves?.((from, to) => this.move(from, to));
+  }
+
+  /** A hot update remounted the panel under a new id (Solid, Svelte, Vue); its captures go with it. */
+  private move(from: string, to: string): void {
+    const cached = this.cache.get(cacheKey(from, to));
+    if (cached) {
+      this.cache.delete(cacheKey(from, to));
+      this.cache.set(cacheKey(to), cached);
+    }
+    for (const byPanel of [this.stale, this.due]) {
+      const keys = byPanel.get(from);
+      byPanel.delete(from);
+      if (keys) byPanel.set(to, keys);
+    }
+    if (cached) callListeners(this.listeners);
+  }
 
   get(panelId: string, key: string): Thumbnail | undefined {
     return this.read(panelId)[key];
@@ -48,6 +72,7 @@ class ThumbnailStoreImpl {
 
   set(panelId: string, key: string, thumbnail: Thumbnail): void {
     this.stale.get(panelId)?.delete(key);
+    this.due.get(panelId)?.delete(key);
     const next = { ...this.read(panelId), [key]: thumbnail };
     this.write(panelId, next);
   }
@@ -63,8 +88,20 @@ class ThumbnailStoreImpl {
     return this.stale.get(panelId)?.has(key) ?? false;
   }
 
+  /** Recapture this stale version once the page settles; a watcher started later for the panel picks it up. */
+  markDue(panelId: string, key: string): void {
+    let keys = this.due.get(panelId);
+    if (!keys) this.due.set(panelId, keys = new Set());
+    keys.add(key);
+  }
+
+  isDue(panelId: string, key: string): boolean {
+    return this.due.get(panelId)?.has(key) ?? false;
+  }
+
   delete(panelId: string, key: string): void {
     this.stale.get(panelId)?.delete(key);
+    this.due.get(panelId)?.delete(key);
     const current = this.read(panelId);
     if (!(key in current)) return;
     const next = { ...current };
@@ -86,6 +123,7 @@ class ThumbnailStoreImpl {
   forget(panelId: string): void {
     this.cache.delete(cacheKey(panelId));
     this.stale.delete(panelId);
+    this.due.delete(panelId);
   }
 
   subscribe(listener: Listener): () => void {
@@ -143,9 +181,9 @@ function storageKey(panelId: string): string {
   return `${DialStore.getPresetStorage(panelId)!.key}:thumbnails`;
 }
 
-/** A panel moving to another storage slot has different thumbnails there. */
-function cacheKey(panelId: string): string {
-  return `${panelId}\0${DialStore.getPresetStorage(panelId)?.key ?? ''}`;
+/** A panel moving to another storage slot has different thumbnails there. `slotOf` names the panel whose slot to use. */
+function cacheKey(panelId: string, slotOf = panelId): string {
+  return `${panelId}\0${DialStore.getPresetStorage(slotOf)?.key ?? ''}`;
 }
 
 export const ThumbnailStore = /* @__PURE__ */ pageSingleton('ThumbnailStore', () => new ThumbnailStoreImpl());

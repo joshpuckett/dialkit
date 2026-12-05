@@ -1,9 +1,11 @@
 {
   "name": "dialkit",
-  "version": "2.2.0",
-  "description": "Live controls for tuning interfaces in React, Solid, Svelte, Vue, and plain JavaScript",
+  "version": "2.3.0",
+  "description": "Live controls for tuning interfaces in React, Solid, Svelte, Vue, Lit, and plain JavaScript",
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "./dist/lit/index.js"
+  ],
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -30,6 +32,12 @@
         "default": "./dist/vue/index.js"
       }
     },
+    "./lit": {
+      "import": {
+        "types": "./dist/lit/index.d.ts",
+        "default": "./dist/lit/index.js"
+      }
+    },
     "./store": {
       "import": {
         "types": "./dist/store/index.d.ts",
@@ -48,6 +56,46 @@
       "require": {
         "types": "./dist/timeline/index.d.cts",
         "default": "./dist/timeline/index.cjs"
+      }
+    },
+    "./vite": {
+      "import": {
+        "types": "./dist/vite/index.d.ts",
+        "default": "./dist/vite/index.js"
+      },
+      "require": {
+        "types": "./dist/vite/index.d.cts",
+        "default": "./dist/vite/index.cjs"
+      }
+    },
+    "./next": {
+      "import": {
+        "types": "./dist/next/index.d.ts",
+        "default": "./dist/next/index.js"
+      },
+      "require": {
+        "types": "./dist/next/index.d.cts",
+        "default": "./dist/next/index.cjs"
+      }
+    },
+    "./webpack": {
+      "import": {
+        "types": "./dist/webpack/index.d.ts",
+        "default": "./dist/webpack/index.js"
+      },
+      "require": {
+        "types": "./dist/webpack/index.d.cts",
+        "default": "./dist/webpack/index.cjs"
+      }
+    },
+    "./writer": {
+      "import": {
+        "types": "./dist/writer/index.d.ts",
+        "default": "./dist/writer/index.js"
+      },
+      "require": {
+        "types": "./dist/writer/index.d.cts",
+        "default": "./dist/writer/index.cjs"
       }
     },
     "./svelte": {
@@ -69,6 +117,9 @@
     "./vanilla/browser.js": "./dist/vanilla/browser.global.js",
     "./vanilla/styles.css": "./dist/vanilla/styles.css"
   },
+  "bin": {
+    "dialkit": "./dist/writer/cli.js"
+  },
   "files": [
     "dist"
   ],
@@ -78,18 +129,23 @@
     "dev": "tsup --watch",
     "prepack": "npm run build",
     "prepublishOnly": "npm run typecheck",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.solid.json && tsc --noEmit -p tsconfig.vue.json && node scripts/gen-theme-css.js && svelte-check --tsconfig tsconfig.svelte.json"
+    "typecheck": "node scripts/gen-theme-css.js && tsc --noEmit && tsc --noEmit -p tsconfig.solid.json && tsc --noEmit -p tsconfig.vue.json && tsc --noEmit -p tsconfig.lit.json && tsc --noEmit -p tsconfig.vite.json && svelte-check --tsconfig tsconfig.svelte.json"
   },
   "peerDependencies": {
+    "lit": ">=3.0.0",
     "motion": ">=11.0.0",
     "motion-v": ">=2.0.0",
     "react": ">=18.0.0",
     "react-dom": ">=18.0.0",
     "solid-js": ">=1.6.0",
     "svelte": ">=5.8.0",
-    "vue": ">=3.3.0"
+    "vue": ">=3.3.0",
+    "vite": "^5.4.12 || >=6.0.9"
   },
   "peerDependenciesMeta": {
+    "lit": {
+      "optional": true
+    },
     "motion-v": {
       "optional": true
     },
@@ -110,13 +166,20 @@
     },
     "motion": {
       "optional": true
+    },
+    "vite": {
+      "optional": true
     }
   },
   "devDependencies": {
+    "@babel/parser": "^7.29.17",
     "@sveltejs/package": "^2.4.0",
+    "@types/node": "^20.19.43",
     "@types/react": "^18.2.0",
     "@types/react-dom": "^18.2.0",
     "esbuild-plugin-solid": "^0.6.0",
+    "lit": "^3.3.3",
+    "magic-string": "^1.4.5",
     "motion": "^12.0.0",
     "motion-v": "^2.0.0",
     "react": "^18.2.0",
@@ -127,6 +190,7 @@
     "tsup": "^8.0.0",
     "tsx": "^4.23.0",
     "typescript": "^5.3.0",
+    "vite": "^8.4.1",
     "vue": "^3.5.0"
   },
   "keywords": [
@@ -135,6 +199,8 @@
     "solidjs",
     "svelte",
     "vue",
+    "lit",
+    "web-components",
     "animation",
     "tweaking",
     "parameters",

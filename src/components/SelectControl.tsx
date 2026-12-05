@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { getDialKitPortalRoot, getDropdownPosition, observeDropdownPosition, type DropdownPosition } from '../dropdown-position';
 import { ICON_CHEVRON } from '../icons';
+import { eventWithin } from '../dom-root';
 
 type SelectOption = string | { value: string; label: string };
 
@@ -61,10 +62,9 @@ export function SelectControl({ label, value, options, onChange }: SelectControl
     if (!isOpen) return;
 
     const handleClick = (e: MouseEvent) => {
-      const target = e.target as Node;
       if (
-        triggerRef.current && !triggerRef.current.contains(target) &&
-        dropdownRef.current && !dropdownRef.current.contains(target)
+        triggerRef.current && dropdownRef.current &&
+        !eventWithin(e, triggerRef.current, dropdownRef.current)
       ) {
         setIsOpen(false);
       }

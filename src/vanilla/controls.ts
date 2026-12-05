@@ -4,6 +4,7 @@ import { observeTextSize } from '../text-autosize';
 import { createPanelSectionTransition, observePanelHeader } from '../panel-size';
 import { COLLAPSED_PANEL_SIZE, PANEL_WIDTH } from '../panel-drag';
 import { startPointerGesture, type StopGesture } from '../pointer-gesture';
+import { syncTruncatedTitle } from '../truncated-title';
 import { ICON_CLOSE, ICON_CHEVRON, ICON_PANEL } from '../icons';
 import type { ShortcutConfig } from '../store/DialStore';
 import { element, icon, svg, type Mounted } from './dom';
@@ -263,6 +264,8 @@ export function mountSlider(host: HTMLElement, initial: SliderProps): Mounted<Sl
   const fill = element('div', 'dialkit-slider-fill');
   const handle = element('div', 'dialkit-slider-handle');
   const label = element('span', 'dialkit-slider-label');
+  const labelText = element('span', 'dialkit-slider-label-text');
+  labelText.addEventListener('mouseenter', () => syncTruncatedTitle(labelText, props.label));
   const display = element('span', 'dialkit-slider-value');
   const input = element('input', 'dialkit-slider-input');
   input.type = 'text';
@@ -364,7 +367,8 @@ export function mountSlider(host: HTMLElement, initial: SliderProps): Mounted<Sl
     track.setAttribute('aria-valuemax', String(max));
     track.setAttribute('aria-valuenow', String(props.value));
     track.setAttribute('aria-valuetext', `${formatted()}${props.unit ? ` ${props.unit}` : ''}`);
-    label.textContent = props.label;
+    labelText.textContent = props.label;
+    label.replaceChildren(labelText);
     appendShortcut(label, props.shortcut, props.shortcutActive);
     display.textContent = formatted();
     input.setAttribute('aria-label', `${props.label} value`);

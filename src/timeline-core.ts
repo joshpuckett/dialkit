@@ -309,6 +309,21 @@ function defaultStepDuration(
   return DEFAULT_STEP_DURATION;
 }
 
+// The stored duration value (the dial) of a single-curve segment. Under a
+// physics spring the bar is the spring's settle time and the stored duration
+// is dormant: it is what the bar becomes if the curve switches to a time-based
+// one. It mirrors an authored `duration` then, exactly as the source does, so
+// saving and reloading agree; without one it is the derived bar length.
+function storedSegmentDuration(
+  authored: unknown,
+  curve: TransitionConfig | undefined,
+  bar: number
+): number {
+  return curve && isPhysicsSpring(curve) && typeof authored === 'number' && Number.isFinite(authored)
+    ? animatedDuration(authored)
+    : bar;
+}
+
 function defaultTrackDuration(
   track: TimelinePropConfig,
   inheritedTransition?: TransitionConfig
@@ -485,7 +500,8 @@ export function parseTimelineConfig(config: TimelineConfig): ParsedTimeline {
     // Sequence and props clips derive their length from their parts — no
     // duration dial.
     if (!hasSteps && !hasProps) {
-      clipDial.duration = timingDial(total);
+      const animating = Boolean(clip.transition || clip.from || clip.to);
+      clipDial.duration = timingDial(animating ? storedSegmentDuration(clip.duration, defaultCurve, total) : total);
     }
 
     // Every animating single-curve clip gets an editable curve; the bar
@@ -512,7 +528,7 @@ export function parseTimelineConfig(config: TimelineConfig): ParsedTimeline {
           delay: timingDial(nonNegativeFinite(track.delay)),
         };
         if (!hasTrackSteps) {
-          trackDial.duration = timingDial(trackDuration);
+          trackDial.duration = timingDial(storedSegmentDuration(track.duration, trackCurve, trackDuration));
           trackDial.transition = normalizeStoredTransition(trackCurve, trackDuration);
         }
         const fromValue = track.from ?? (hasTrackSteps ? undefined : track.to);
@@ -536,7 +552,7 @@ export function parseTimelineConfig(config: TimelineConfig): ParsedTimeline {
             trackStepKeys!.push(stepKey);
             const stepDuration = defaultStepDuration(step, trackCurve);
             const stepDial: DialConfig = {
-              duration: timingDial(stepDuration),
+              duration: timingDial(storedSegmentDuration(step.duration, step.transition ?? trackCurve, stepDuration)),
               transition: normalizeStoredTransition(step.transition ?? trackCurve, stepDuration),
             };
             if (step.to !== undefined) {
@@ -572,7 +588,7 @@ export function parseTimelineConfig(config: TimelineConfig): ParsedTimeline {
         stepKeys!.push(stepKey);
         const stepDuration = defaultStepDuration(step, defaultCurve);
         const stepDial: DialConfig = {
-          duration: timingDial(stepDuration),
+          duration: timingDial(storedSegmentDuration(step.duration, step.transition ?? defaultCurve, stepDuration)),
           transition: normalizeStoredTransition(step.transition ?? defaultCurve, stepDuration),
         };
         const stepTo = definedValues(step.to);

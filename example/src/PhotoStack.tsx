@@ -18,7 +18,7 @@ export function PhotoStack() {
   };
 
   const params = useDialKit('Photo Stack', {
-    title: 'Japan',
+    title: 'Tokyo',
     subtitle: { type: 'text' as const, default: 'December 2025', placeholder: 'Enter subtitle...' },
     shadowTint: '#000000',
     photoShape: {

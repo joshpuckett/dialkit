@@ -22,17 +22,15 @@
   } from 'dialkit/timeline';
   import {
     ICON_CHEVRON,
-    ICON_CHECK,
-    ICON_CLIPBOARD_PLAIN,
     ICON_PAUSE,
     ICON_PLAY,
     ICON_REPLAY,
   } from '../../../icons';
-  import { buildCopyInstruction, copyText } from '../../../copy-instruction';
   import { clipAnchorRect, returnFocusToClip } from '../../../dropdown-position';
   import { startPointerGesture, type StopGesture } from '../../../pointer-gesture';
   import { findControl } from '../../../shortcut-utils';
   import PresetManager from '../PresetManager.svelte';
+  import SourceActions from '../SourceActions.svelte';
   import type { DialTheme } from '../DialRoot.svelte';
   import ClipPopover from './ClipPopover.svelte';
   import type { PopoverState } from './ClipPopover.svelte';
@@ -87,7 +85,6 @@
 
   const id = $derived(meta.id);
   let open = $state(untrack(() => defaultOpen));
-  let copied = $state(false);
   let popover = $state.raw<PopoverState | null>(null);
   let collapsedGroups = $state(new Set<string>());
   let expandedTracks = $state(new Set<string>());
@@ -99,7 +96,6 @@
   let horizontalScrollElement = $state<HTMLDivElement>();
   let section = $state<HTMLDivElement>();
   let laneWidth = $state(0);
-  let copyTimeout: ReturnType<typeof setTimeout> | undefined;
 
   // One gesture per surface, each stopped with stop(false) on unmount.
   function createScrub() {
@@ -257,7 +253,6 @@
     rulerScrub.stop();
     trackScrub.stop();
     stopZoom?.(false);
-    clearTimeout(copyTimeout);
   });
 
   // The overview unmounts when the section opens.
@@ -465,13 +460,8 @@
     if (started && shouldReset) resetView();
   }
 
-  async function handleCopy() {
-    const normalized = normalizeTimelineValuesForCopy(DialStore.getValues(id), meta.clips);
-    if (!(await copyText(buildCopyInstruction('createDialTimeline', meta.name, normalized)))) return;
-    copied = true;
-    clearTimeout(copyTimeout);
-    copyTimeout = setTimeout(() => { copied = false; }, 1500);
-  }
+  // Save changes and Copy prompt shape the dock's values for the prompt like this.
+  const normalizeForCopy = (values: Record<string, DialValue>) => normalizeTimelineValuesForCopy(values, meta.clips);
 
   function toggleSet(current: Set<string>, key: string): Set<string> {
     const next = new Set(current);
@@ -586,25 +576,7 @@
         </svg>
       </button>
       <PresetManager panelId={id} {presets} {activePresetId} />
-      <button
-        class="dialkit-toolbar-add dialkit-toolbar-primary"
-        onclick={handleCopy}
-        title="Copy parameters"
-        aria-label={copied ? 'Copied parameters' : 'Copy parameters'}
-      >
-        <span style="position:relative;width:16px;height:16px;">
-          {#if copied}
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;inset:0;width:16px;height:16px;color:inherit;">
-              <path d={ICON_CHECK} />
-            </svg>
-          {:else}
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" style="position:absolute;inset:0;width:16px;height:16px;color:inherit;">
-              <path d={ICON_CLIPBOARD_PLAIN.board} stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
-              <path d={ICON_CLIPBOARD_PLAIN.body} stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-          {/if}
-        </span>
-      </button>
+      <SourceActions panelId={id} hookName="createDialTimeline" normalizeCopy={normalizeForCopy} layout="dock" />
       <button
         class="dialkit-timeline-chevron"
         data-open={open}

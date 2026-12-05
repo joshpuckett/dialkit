@@ -28,22 +28,21 @@ import {
 } from '../../../timeline-core';
 import type { TimelineClipLoop, TimelineStepStatic } from '../../../timeline-core';
 import { clamp } from '../../../transition-math';
-import { buildCopyInstruction, copyText } from '../../../copy-instruction';
 import { clipAnchorRect, isFloatingControlTarget, returnFocusToClip, type AnchorRect } from '../../../dropdown-position';
 import { startPointerGesture, type StopGesture } from '../../../pointer-gesture';
 import { clampDockHeight, isTimeInView, pressClipFromKey, resizeDockFromKey, seekFromKey, startClipDrag, startScrubGesture, wheelTimeline } from '../../../timeline/adapter';
 import { isDevDefault } from '../../../env';
 import {
   ICON_CHEVRON,
-  ICON_CHECK,
-  ICON_CLIPBOARD_PLAIN,
   ICON_PAUSE,
   ICON_PLAY,
   ICON_REPLAY,
 } from '../../../icons';
 import { findControl } from '../../../shortcut-utils';
+import { eventOrigin, eventWithin } from '../../../dom-root';
 import { ControlRenderer } from '../ControlRenderer';
 import { PresetManager } from '../PresetManager';
+import { SourceActions } from '../SourceActions';
 import type { DialTheme } from '../DialRoot';
 
 const DRAG_THRESHOLD_PX = 3;
@@ -397,7 +396,6 @@ const TimelineSection = defineComponent({
   },
   setup(props) {
     const open = ref(props.defaultOpen);
-    const copied = ref(false);
     const popover = shallowRef<PopoverState | null>(null);
     const collapsedGroups = ref(new Set<string>());
     const expandedTracks = ref(new Set<string>());
@@ -572,16 +570,7 @@ const TimelineSection = defineComponent({
       popover.value = null;
     };
 
-    let copyTimeout: ReturnType<typeof setTimeout> | undefined;
-    onUnmounted(() => clearTimeout(copyTimeout));
-
-    const handleCopy = async () => {
-      const normalized = normalizeTimelineValuesForCopy(DialStore.getValues(props.meta.id), props.meta.clips);
-      if (!(await copyText(buildCopyInstruction('useDialTimeline', props.meta.name, normalized)))) return;
-      copied.value = true;
-      clearTimeout(copyTimeout);
-      copyTimeout = setTimeout(() => { copied.value = false; }, 1500);
-    };
+    const normalizeForCopy = (values: Record<string, DialValue>) => normalizeTimelineValuesForCopy(values, props.meta.clips);
 
     // The popover closes when its bar is gone: a removed clip, a collapsed row.
     const sectionRef = ref<HTMLDivElement | null>(null);
@@ -779,19 +768,7 @@ const TimelineSection = defineComponent({
           h(PlayPauseButton, { id: props.meta.id }),
           h(ReplayButton, { onReplay: handleReplay }),
           h(PresetManager, { panelId: props.meta.id, presets: presets.value, activePresetId: activePresetId.value }),
-          h('button', {
-            class: 'dialkit-toolbar-add dialkit-toolbar-primary',
-            title: 'Copy parameters',
-            'aria-label': copied.value ? 'Copied parameters' : 'Copy parameters',
-            onClick: handleCopy,
-          }, [h('span', { style: { position: 'relative', width: '16px', height: '16px' } }, [
-            copied.value
-              ? h('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', style: { ...iconStyle, color: 'inherit' } }, [h('path', { d: ICON_CHECK })])
-              : h('svg', { viewBox: '0 0 24 24', fill: 'none', style: { ...iconStyle, color: 'inherit' } }, [
-                h('path', { d: ICON_CLIPBOARD_PLAIN.board, stroke: 'currentColor', 'stroke-width': '2', 'stroke-linejoin': 'round' }),
-                h('path', { d: ICON_CLIPBOARD_PLAIN.body, stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
-              ]),
-          ])]),
+          h(SourceActions, { panelId: props.meta.id, hookName: 'useDialTimeline', normalizeCopy: normalizeForCopy, layout: 'dock' }),
           h('button', {
             class: 'dialkit-timeline-chevron',
             'data-open': open.value,
@@ -880,10 +857,10 @@ const ClipPopover = defineComponent({
     };
     const updateViewport = () => { viewport.value = readViewport(); };
     const outside = (event: PointerEvent) => {
-      const target = event.target as HTMLElement;
-      if (element.value?.contains(target) || isFloatingControlTarget(target)) return;
+      const target = eventOrigin(event);
+      if (eventWithin(event, element.value) || isFloatingControlTarget(target)) return;
       // Let clip clicks handle their own toggle/switch
-      if (target.closest?.('.dialkit-timeline-clip') || target.closest?.('.dialkit-timeline-label')) return;
+      if (target?.closest('.dialkit-timeline-clip, .dialkit-timeline-label')) return;
       props.onClose();
     };
     const keydown = (event: KeyboardEvent) => {

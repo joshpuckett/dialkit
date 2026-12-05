@@ -10,6 +10,7 @@
   import { getDialKitPortalRoot, getDropdownPosition } from '../../dropdown-position';
   import { deleteVersion } from '../../version-gallery';
   import { ICON_CHEVRON, ICON_TRASH, ICON_PLUS, ICON_CHECK } from '../../icons';
+  import { eventWithin } from '../../dom-root';
 
   let { panelId, presets, activePresetId } = $props<{
     panelId: string;
@@ -57,8 +58,7 @@
 
     const handleViewportChange = () => updatePos();
     const handler = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (triggerRef?.contains(target) || dropdownRef?.contains(target)) return;
+      if (eventWithin(e, triggerRef, dropdownRef)) return;
       closeDropdown();
     };
 

@@ -6,6 +6,7 @@
   import type { ShortcutConfig } from 'dialkit/store';
   import { decimalsForStep, roundValue, snapToDecile, formatSliderShortcut } from '../../shortcut-utils';
   import { startPointerGesture, type StopGesture } from '../../pointer-gesture';
+  import { syncTruncatedTitle } from '../../truncated-title';
 
   let {
     label,
@@ -310,7 +311,13 @@
     <div class="dialkit-slider-handle" style={handleStyle} />
 
     <span bind:this={labelRef} class="dialkit-slider-label">
-      {label}
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <span
+        class="dialkit-slider-label-text"
+        onmouseenter={(e) => syncTruncatedTitle(e.currentTarget as HTMLElement, label)}
+      >
+        {label}
+      </span>
       {#if shortcut}
         <span class={`dialkit-shortcut-pill${shortcutActive ? ' dialkit-shortcut-pill-active' : ''}`}>
           {formatSliderShortcut(shortcut)}

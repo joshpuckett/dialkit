@@ -10,6 +10,7 @@
   import type { TimelineClipMeta } from 'dialkit/timeline';
   import { isFloatingControlTarget, type AnchorRect } from '../../../dropdown-position';
   import { findControl } from '../../../shortcut-utils';
+  import { eventOrigin, eventWithin } from '../../../dom-root';
   import Portal from '../../Portal.svelte';
   import ControlRenderer from '../ControlRenderer.svelte';
   import type { DialTheme } from '../DialRoot.svelte';
@@ -130,10 +131,10 @@
     if (typeof window === 'undefined') return;
     const updateViewport = () => { viewport = readViewport(); };
     const outside = (event: PointerEvent) => {
-      const target = event.target as HTMLElement;
-      if (element?.contains(target) || isFloatingControlTarget(target)) return;
+      const target = eventOrigin(event);
+      if (eventWithin(event, element) || isFloatingControlTarget(target)) return;
       // Let clip clicks handle their own toggle/switch
-      if (target.closest?.('.dialkit-timeline-clip') || target.closest?.('.dialkit-timeline-label')) return;
+      if (target?.closest('.dialkit-timeline-clip, .dialkit-timeline-label')) return;
       onClose();
     };
     // Svelte delegates its own keydown handlers to the document, so stopping one

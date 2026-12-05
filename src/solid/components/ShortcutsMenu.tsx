@@ -4,6 +4,7 @@ import { Portal } from 'solid-js/web';
 import { animate } from 'motion';
 import { DialStore, ShortcutConfig } from '../../store/DialStore';
 import { createDropdownDismiss, createDropdownPresence, type AnimationHandle } from '../primitives';
+import { getPopupContainer } from '../../dom-root';
 
 interface ShortcutsMenuProps {
   panelId: string;
@@ -132,7 +133,7 @@ export function ShortcutsMenu(props: ShortcutsMenuProps) {
       </button>
 
       <Show when={dropdown.mounted()}>
-        <Portal mount={document.body}>
+        <Portal mount={getPopupContainer(triggerRef)}>
           <div
             ref={(el) => {
               dropdownRef = el;

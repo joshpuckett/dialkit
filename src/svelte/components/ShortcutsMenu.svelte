@@ -4,11 +4,14 @@
   import { DialStore } from 'dialkit/store';
   import type { ShortcutConfig } from 'dialkit/store';
   import Portal from '../Portal.svelte';
+  import { eventWithin, getPopupContainer } from '../../dom-root';
 
   let { panelId } = $props<{ panelId: string }>();
 
   let isOpen = $state(false);
   let triggerEl: HTMLButtonElement | undefined;
+  // Body, or the trigger's shadow root so the menu keeps that root's styles.
+  let container = $state<HTMLElement | ShadowRoot | string>('body');
   let dropdownEl: HTMLDivElement | undefined;
   let pos = $state({ top: 0, right: 0 });
 
@@ -36,6 +39,7 @@
     if (rect) {
       pos = { top: rect.bottom + 4, right: window.innerWidth - rect.right };
     }
+    container = getPopupContainer(triggerEl);
     isOpen = true;
   }
 
@@ -53,8 +57,7 @@
     if (!isOpen) return;
 
     const handler = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (triggerEl?.contains(target) || dropdownEl?.contains(target)) return;
+      if (eventWithin(e, triggerEl, dropdownEl)) return;
       close();
     };
 
@@ -112,7 +115,7 @@
     </svg>
   </button>
 
-  <Portal target="body">
+  <Portal target={container}>
     {#if isOpen}
       <div
         bind:this={dropdownEl}

@@ -20,7 +20,7 @@
     mode?: DialMode;
     theme?: DialTheme;
     productionEnabled?: boolean;
-    /** How saved versions appear: captured thumbnails (default), or a menu. */
+    /** @deprecated Ignored: panels always show the version gallery. */
     versions?: DialVersions;
     onOpenChange?: (open: boolean) => void;
   }>();

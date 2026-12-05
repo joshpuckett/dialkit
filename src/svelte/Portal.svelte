@@ -1,14 +1,14 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
-  let { target = 'body', children } = $props<{ target?: string | HTMLElement | null; children?: Snippet }>();
+  let { target = 'body', children } = $props<{ target?: string | HTMLElement | ShadowRoot | null; children?: Snippet }>();
 
   let portalEl: HTMLDivElement | undefined;
 
-  const resolveTarget = (): HTMLElement | null => {
+  const resolveTarget = (): HTMLElement | ShadowRoot | null => {
     if (typeof document === 'undefined') return null;
     if (!target) return document.body;
-    if (typeof target === 'string') return document.querySelector(target);
+    if (typeof target === 'string') return document.querySelector<HTMLElement>(target);
     return target;
   };
 

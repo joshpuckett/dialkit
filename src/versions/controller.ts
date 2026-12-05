@@ -50,7 +50,8 @@ export type ThumbnailWatcher = {
  * thumbnail stale; the gallery flushes before leaving the version or opening
  * the grid, so the page isn't captured on every change. A version without a
  * thumbnail gets one as soon as the page settles on it, before any edits, so
- * saving those edits as a new version leaves it with its own picture.
+ * saving those edits as a new version leaves it with its own picture. A version
+ * whose values changed since its capture counts as without one.
  */
 export function watchVersionThumbnails(panelId: string): ThumbnailWatcher {
   const activeKey = () => versionKey(DialStore.getActivePresetId(panelId));
@@ -58,8 +59,13 @@ export function watchVersionThumbnails(panelId: string): ThumbnailWatcher {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lastValues = valuesOf();
   let lastKey = activeKey();
+  let lastEdits = DialStore.hasEdits(panelId);
   let capturing: Promise<void> | null = null;
   let stopped = false;
+  const missing = (key: string) => {
+    const thumbnail = ThumbnailStore.get(panelId, key);
+    return !thumbnail || (thumbnail.values !== undefined && thumbnail.values !== valuesOf());
+  };
 
   const capture = (): Promise<void> => {
     capturing ??= (async () => {
@@ -68,7 +74,7 @@ export function watchVersionThumbnails(panelId: string): ThumbnailWatcher {
       const result = await captureViewport();
       // Discard if the version changed while capturing.
       if (!result || stopped || key !== activeKey()) return;
-      ThumbnailStore.set(panelId, key, result.thumbnail);
+      ThumbnailStore.set(panelId, key, { ...result.thumbnail, values });
       // Edits made mid-capture aren't in it.
       if (valuesOf() !== values) ThumbnailStore.markStale(panelId, key);
     })().finally(() => { capturing = null; });
@@ -78,16 +84,18 @@ export function watchVersionThumbnails(panelId: string): ThumbnailWatcher {
   const flush = async () => {
     await capturing;
     const key = activeKey();
-    if (!ThumbnailStore.get(panelId, key) || ThumbnailStore.isStale(panelId, key)) await capture();
+    if (missing(key) || ThumbnailStore.isStale(panelId, key)) await capture();
     // The thumbnail now shows these edits, so the version has to hold them too.
     DialStore.keepEdits(panelId);
   };
 
-  // Wait for the page to settle on the version (transitions, layout) first.
+  // Wait for the page to settle on the version (transitions, layout) first. A due
+  // version (see below) is recaptured although it has a thumbnail.
   const captureMissingSoon = () => {
     clearTimeout(timer);
     timer = setTimeout(() => {
-      if (stopped || ThumbnailStore.get(panelId, activeKey()) || DialStore.hasEdits(panelId)) return;
+      const key = activeKey();
+      if (stopped || (!missing(key) && !ThumbnailStore.isDue(panelId, key)) || DialStore.hasEdits(panelId)) return;
       if (document.querySelector('.dialkit-version-overlay, .dialkit-appshot')) { captureMissingSoon(); return; }
       void capture();
     }, SETTLE_DELAY_MS);
@@ -97,10 +105,19 @@ export function watchVersionThumbnails(panelId: string): ThumbnailWatcher {
     // Compare contents: renames and saves hand out new snapshot objects too.
     const values = valuesOf();
     const key = activeKey();
+    const edits = DialStore.hasEdits(panelId);
     if (key !== lastKey) captureMissingSoon();
     else if (values !== lastValues) ThumbnailStore.markStale(panelId, key);
+    else if (lastEdits && !edits && ThumbnailStore.isStale(panelId, key)) {
+      // The edits became the version's own without changing (Apply to source, keepEdits):
+      // its thumbnail still shows the page from before them. Apply's hot update can
+      // remount the gallery meanwhile, so the next watcher picks this up too.
+      ThumbnailStore.markDue(panelId, key);
+      captureMissingSoon();
+    }
     lastValues = values;
     lastKey = key;
+    lastEdits = edits;
   });
 
   ThumbnailStore.prune(panelId, [BASE_VERSION, ...DialStore.getPresets(panelId).map((p) => p.id)]);
@@ -114,8 +131,12 @@ export function watchVersionThumbnails(panelId: string): ThumbnailWatcher {
       stopped = true;
       clearTimeout(timer);
       unsubscribe();
-      const gone = !DialStore.getPanel(panelId) && Object.keys(DialStore.getValues(panelId)).length === 0;
-      if (gone) ThumbnailStore.forget(panelId);
+      // After the store's release window (see DialStore.releasePanel): a panel that was
+      // adopted under a new id meanwhile took its captures along.
+      queueMicrotask(() => {
+        const gone = !DialStore.getPanel(panelId) && Object.keys(DialStore.getValues(panelId)).length === 0;
+        if (gone) ThumbnailStore.forget(panelId);
+      });
     },
   };
 }

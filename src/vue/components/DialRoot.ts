@@ -8,7 +8,7 @@ import { Folder } from './Folder';
 import { Panel } from './Panel';
 import { ShortcutListener } from './ShortcutListener';
 import { TimelineToggleButton } from './Timeline/TimelineToggleButton';
-import type { DialVersions } from '../../versions/gallery';
+import { warnVersionsMenu, type DialVersions } from '../../versions/gallery';
 import {
   blockPanelDragClick,
   clampPanelOffset,
@@ -34,7 +34,6 @@ const DialRootContent = defineComponent({
     defaultOpen: { type: Boolean, required: true },
     mode: { type: String as () => DialMode, required: true },
     theme: { type: String as () => DialTheme, required: true },
-    versions: { type: String as () => DialVersions, required: true },
   },
   emits: ['openChange'],
   setup(props, { emit }) {
@@ -227,7 +226,6 @@ const DialRootContent = defineComponent({
               panel,
               defaultOpen: true,
               variant: 'section',
-              versions: props.versions,
               theme: props.theme,
             })),
           }),
@@ -239,7 +237,6 @@ const DialRootContent = defineComponent({
         defaultOpen: fallbackOpen.value,
         inline: props.mode === 'inline',
         toolbarExtra: toggle ?? undefined,
-        versions: props.versions,
         theme: props.theme,
       }));
     };
@@ -299,23 +296,20 @@ export const DialRoot = defineComponent({
       type: Boolean,
       default: isDevDefault,
     },
-    /** How saved versions appear: captured thumbnails (default), or a menu. */
-    versions: {
-      type: String as () => DialVersions,
-      default: 'thumbnails',
-    },
+    /** @deprecated Ignored: panels always show the version gallery. */
+    versions: String as () => DialVersions,
   },
   emits: ['openChange'],
   setup(props, { emit }) {
-    return () => props.productionEnabled
-      ? h(DialRootContent, {
+    return () => {
+      if (props.productionEnabled) warnVersionsMenu(props.versions);
+      return props.productionEnabled ? h(DialRootContent, {
         position: props.position,
         defaultOpen: props.defaultOpen,
         mode: props.mode,
         theme: props.theme,
-        versions: props.versions,
         onOpenChange: (open: boolean) => emit('openChange', open),
-      })
-      : null;
+      }) : null;
+    };
   },
 });

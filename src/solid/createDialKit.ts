@@ -79,6 +79,7 @@ export function createDialKitController<T extends DialConfig>(
     untrack(() => {
       const panelOptions = {
         retainOnUnmount: hasStableId,
+        adoptByName: true,
         // 2.1's generated id, so data it saved for a panel without an id still loads.
         legacyId: `${currentName}-${id}`,
         persist: options?.persist,

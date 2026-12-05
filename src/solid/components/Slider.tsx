@@ -10,6 +10,7 @@ import {
   formatSliderShortcut,
 } from '../../shortcut-utils';
 import { startPointerGesture, type StopGesture } from '../../pointer-gesture';
+import { syncTruncatedTitle } from '../../truncated-title';
 
 interface SliderProps {
   label: string;
@@ -407,7 +408,12 @@ export function Slider(props: SliderProps) {
         />
 
         <span ref={labelRef} class="dialkit-slider-label">
-          {props.label}
+          <span
+            class="dialkit-slider-label-text"
+            onMouseEnter={(e) => syncTruncatedTitle(e.currentTarget, props.label)}
+          >
+            {props.label}
+          </span>
           <Show when={props.shortcut}>
             <span class={`dialkit-shortcut-pill${props.shortcutActive ? ' dialkit-shortcut-pill-active' : ''}`}>
               {formatSliderShortcut(props.shortcut!)}

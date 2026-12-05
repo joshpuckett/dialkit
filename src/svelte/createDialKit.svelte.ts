@@ -53,6 +53,7 @@ export function createDialKitController<T extends DialConfig>(
   const resolve = () => untrack(() => resolveDialValues(config, DialStore.getValues(panelId)));
   const panelOptions = () => ({
     retainOnUnmount: hasStableId,
+    adoptByName: true,
     legacyId,
     persist: options?.persist,
     defaultCollapsed: options?.defaultCollapsed,

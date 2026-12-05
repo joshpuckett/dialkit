@@ -4,13 +4,14 @@ import { TimelineUiStore } from '../store/TimelineUiStore';
 import { computeClipStaticFromValues, formatRulerSeconds, formatSeconds, formatStepLabel, normalizeTimelineValuesForCopy, TIMELINE_MIN_CLIP_DURATION, timelinePopoverDisplayValues, type TimelineClipLoop, type TimelineStepStatic } from '../timeline-core';
 import { clamp } from '../transition-math';
 import { findControl } from '../shortcut-utils';
+import { eventOrigin, eventWithin, getPopupContainer } from '../dom-root';
 import { clipAnchorRect, isFloatingControlTarget, returnFocusToClip, type AnchorRect } from '../dropdown-position';
-import { buildCopyInstruction, copyText } from '../copy-instruction';
 import { startPointerGesture, type StopGesture } from '../pointer-gesture';
 import { clampDockHeight, isTimeInView, pressClipFromKey, resizeDockFromKey, seekFromKey, startClipDrag, startScrubGesture, wheelTimeline } from '../timeline/adapter';
-import { ICON_CHEVRON, ICON_PLAY, ICON_PAUSE, ICON_REPLAY, ICON_CLIPBOARD_PLAIN, ICON_CHECK } from '../icons';
+import { ICON_CHEVRON, ICON_PLAY, ICON_PAUSE, ICON_REPLAY } from '../icons';
 import { mountControlRenderer } from './ControlRenderer';
 import { mountPresetManager } from './menus';
+import { mountSourceActions } from '../source-actions';
 import { element, icon, button } from './dom';
 import type { DialTheme } from './DialRoot';
 const DRAG_THRESHOLD_PX = 3;
@@ -219,21 +220,11 @@ function mountSection(host: HTMLElement, initial: TimelineMeta, options: DialTim
   actions.append(play, replay);
   const presetProps = () => ({ panelId: meta.id, presets: DialStore.getPresets(meta.id), activePresetId: DialStore.getActivePresetId(meta.id) });
   const presets = mountPresetManager(actions, presetProps());
-  let copyTimer: ReturnType<typeof setTimeout> | undefined;
   let destroyed = false;
-  const copy = button('Copy parameters', [ICON_CLIPBOARD_PLAIN.board, ICON_CLIPBOARD_PLAIN.body], async () => {
-    if (!(await copyText(buildCopyInstruction('createDialTimeline', meta.name, normalizeTimelineValuesForCopy(DialStore.getValues(meta.id), meta.clips)))) || destroyed)
-      return;
-    copy.replaceChildren(icon(ICON_CHECK));
-    copy.setAttribute('aria-label', 'Copied parameters');
-    clearTimeout(copyTimer);
-    copyTimer = setTimeout(() => {
-      copy.replaceChildren(icon([ICON_CLIPBOARD_PLAIN.board, ICON_CLIPBOARD_PLAIN.body]));
-      copy.setAttribute('aria-label', 'Copy parameters');
-    }, 1500);
-  });
-  copy.classList.add('dialkit-toolbar-primary');
-  actions.append(copy);
+  // Save changes (while dialkit/vite is connected) and Copy prompt.
+  const sourceActionsHost = element('span', 'dialkit-actions-host');
+  actions.append(sourceActionsHost);
+  const sourceActions = mountSourceActions(sourceActionsHost, { panelId: meta.id, hookName: 'createDialTimeline', normalizeCopy: values => normalizeTimelineValuesForCopy(values, meta.clips), layout: 'dock' });
   const collapse = element('button', 'dialkit-timeline-chevron');
   collapse.append(icon(ICON_CHEVRON));
   collapse.addEventListener('click', () => {
@@ -862,7 +853,7 @@ function mountSection(host: HTMLElement, initial: TimelineMeta, options: DialTim
     const content = element('div', 'dialkit-timeline-popover-body');
     popup.append(header, content);
     root.append(popup);
-    document.body.append(root);
+    getPopupContainer(section).append(root);
     // Read from the store every time: the clip's controls can change while this is open.
     const controls = () => {
       if (!stepKey)
@@ -925,8 +916,8 @@ function mountSection(host: HTMLElement, initial: TimelineMeta, options: DialTim
     const observer = new ResizeObserver(measure);
     observer.observe(content);
     const outside = (event: PointerEvent) => {
-      const target = event.target as Element;
-      if (popup.contains(target) || isFloatingControlTarget(target) || target.closest?.('.dialkit-timeline-clip, .dialkit-timeline-label'))
+      const target = eventOrigin(event);
+      if (eventWithin(event, popup) || isFloatingControlTarget(target) || target?.closest('.dialkit-timeline-clip, .dialkit-timeline-label'))
         return;
       closeEditor();
     };
@@ -978,10 +969,10 @@ function mountSection(host: HTMLElement, initial: TimelineMeta, options: DialTim
     closeEditor,
     destroy() {
       destroyed = true;
+      sourceActions.destroy();
       stopValues();
       stopTransport();
       observer.disconnect();
-      clearTimeout(copyTimer);
       playheadScrub.stop();
       overviewScrub.stop();
       rulerScrub.stop();

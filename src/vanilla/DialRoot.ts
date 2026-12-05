@@ -3,14 +3,13 @@ import { TimelineStore } from '../store/TimelineStore';
 import { TimelineUiStore } from '../store/TimelineUiStore';
 import { blockPanelDragClick, clampPanelOffset, getPanelCorner, getPanelDragHandle, getPanelDragOffset, getPanelDragStart, getPanelOriginX, getPanelOriginY, hasPanelDragMoved, type PanelDragOffset } from '../panel-drag';
 import { startPointerGesture, type StopGesture } from '../pointer-gesture';
-import { buildCopyInstruction, copyText } from '../copy-instruction';
-import { ICON_CLIPBOARD_PLAIN, ICON_CHECK, ICON_TIMELINE } from '../icons';
+import { ICON_TIMELINE } from '../icons';
 import { mountControlRenderer } from './ControlRenderer';
 import { mountFolder } from './controls';
-import { mountPresetManager } from './menus';
 import { mountShortcutListener } from './shortcuts';
-import { button, element, icon, svg } from './dom';
-import { mountVersionGallery, type DialVersions } from '../versions/gallery';
+import { button, element, svg } from './dom';
+import { mountVersionGallery, warnVersionsMenu, type DialVersions } from '../versions/gallery';
+import { mountSourceActions } from '../source-actions';
 export type DialPosition = 'top-right' | 'top-left' | 'bottom-right' | 'bottom-left';
 export type DialMode = 'popover' | 'inline';
 export type DialTheme = 'light' | 'dark' | 'system';
@@ -22,42 +21,23 @@ export interface DialRootOptions {
   theme?: DialTheme;
   /** Plain HTML has no build-mode detection; enabled by default. */
   productionEnabled?: boolean;
-  /** How saved versions appear: captured thumbnails (default), or a menu. */
+  /** @deprecated Ignored: panels always show the version gallery. */
   versions?: DialVersions;
   onOpenChange?: (open: boolean) => void;
 }
-export function mountPanelToolbar(host: HTMLElement, id: string, hookName = 'createDialKit', versions: DialVersions = 'menu') {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let destroyed = false;
-  const gallery = versions !== 'menu';
-  const presetProps = () => ({ panelId: id, presets: DialStore.getPresets(id), activePresetId: DialStore.getActivePresetId(id) });
-  const presets = gallery ? null : mountPresetManager(host, presetProps());
-  // With a version gallery the copy button spans the toolbar and gets a label.
-  const copyContent = (copied: boolean) => {
-    const glyph = icon(copied ? ICON_CHECK : [ICON_CLIPBOARD_PLAIN.board, ICON_CLIPBOARD_PLAIN.body]);
-    return gallery ? [glyph, element('span', '', copied ? 'Copied' : 'Copy parameters')] : [glyph];
-  };
-  const copy = button('Copy parameters', [ICON_CLIPBOARD_PLAIN.board, ICON_CLIPBOARD_PLAIN.body], async () => {
-    if (!(await copyText(buildCopyInstruction(hookName, DialStore.getPanel(id)?.name ?? '', DialStore.getValues(id)))) || destroyed)
-      return;
-    copy.replaceChildren(...copyContent(true));
-    clearTimeout(timer);
-    timer = setTimeout(() => copy.replaceChildren(...copyContent(false)), 1500);
-  });
-  copy.classList.add('dialkit-toolbar-primary');
-  if (gallery) {
-    copy.dataset.wide = 'true';
-    copy.replaceChildren(...copyContent(false));
-  }
-  host.append(copy);
-  const stop = DialStore.subscribe(id, () => presets?.update(presetProps()));
+/**
+ * The panel toolbar's Save changes (while dialkit/vite is connected) and Copy prompt.
+ * `versions` is ignored: panels always show the version gallery.
+ */
+export function mountPanelToolbar(host: HTMLElement, id: string, hookName = 'createDialKit', versions?: DialVersions) {
+  void versions;
+  const actionsHost = element('span', 'dialkit-actions-host');
+  host.append(actionsHost);
+  const actions = mountSourceActions(actionsHost, { panelId: id, hookName });
   return {
     destroy() {
-      destroyed = true;
-      clearTimeout(timer);
-      stop();
-      presets?.destroy();
-      copy.remove();
+      actions.destroy();
+      actionsHost.remove();
     }
   };
 }
@@ -69,6 +49,7 @@ export function createDialRoot(options: DialRootOptions = {}) {
   // Off means off: nothing subscribes and nothing fires.
   if (options.productionEnabled === false)
     return { element: root, destroy() { root.remove(); } };
+  warnVersionsMenu(options.versions);
   const shell = element('div', 'dialkit-panel');
   root.append(shell);
   shell.dataset.mode = root.dataset.mode;
@@ -173,13 +154,12 @@ export function createDialRoot(options: DialRootOptions = {}) {
     });
     const folder = mountFolder(host, folderProps());
     const toolbar = folder.toolbar;
-    const versions = options.versions ?? 'thumbnails';
-    const toolbarView = mountPanelToolbar(toolbar, panel.id, 'createDialKit', versions);
+    const toolbarView = mountPanelToolbar(toolbar, panel.id, 'createDialKit');
     if (isRoot)
       timelineToggle(toolbar);
     const rendererProps = () => ({ panelId: panel.id, controls: DialStore.getPanel(panel.id)?.controls ?? [], values: DialStore.getValues(panel.id) });
     const renderer = mountControlRenderer(folder.body, rendererProps());
-    const gallery = versions === 'menu' ? null : mountVersionGallery(folder.body, { panelId: panel.id, theme: options.theme });
+    const gallery = mountVersionGallery(folder.body, { panelId: panel.id, theme: options.theme });
     const update = () => {
       folder.update(folderProps());
       renderer.update(rendererProps());
@@ -191,7 +171,7 @@ export function createDialRoot(options: DialRootOptions = {}) {
       destroy() {
         stop();
         toolbarView.destroy();
-        gallery?.destroy();
+        gallery.destroy();
         renderer.destroy();
         folder.destroy();
       }

@@ -1,6 +1,7 @@
 import { createEffect, createSignal, from, onCleanup, untrack, type Accessor } from 'solid-js';
 import { isServer } from 'solid-js/web';
 import type { animate } from 'motion';
+import { eventOrigin } from '../dom-root';
 
 /** Handle returned by motion's `animate()`; used instead of `any` for stored animations. */
 export type AnimationHandle = ReturnType<typeof animate>;
@@ -100,7 +101,8 @@ export function createDropdownDismiss(opts: {
     if (!opts.isOpen()) return;
 
     const onMouseDown = (e: MouseEvent) => {
-      if (e.target instanceof Node && opts.contains(e.target)) return;
+      const origin = eventOrigin(e);
+      if (origin && opts.contains(origin)) return;
       opts.onDismiss();
     };
     document.addEventListener('mousedown', onMouseDown);

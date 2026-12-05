@@ -3,6 +3,7 @@ import { openDropdownOnKey } from '../../control-keyboard';
 import { Teleport, defineComponent, h, onMounted, ref, watch, type PropType } from 'vue';
 import { AnimatePresence, motion } from 'motion-v';
 import { getDialKitPortalRoot, getDropdownPosition, observeDropdownPosition, type DropdownPosition } from '../../dropdown-position';
+import { eventWithin } from '../../dom-root';
 
 type SelectOption = string | { value: string; label: string };
 
@@ -78,8 +79,7 @@ export const SelectControl = defineComponent({
 
       const handleViewportChange = () => updatePos();
       const handleDocumentClick = (event: MouseEvent) => {
-        const target = event.target as Node;
-        if (triggerRef.value?.contains(target) || dropdownRef.value?.contains(target)) return;
+        if (eventWithin(event, triggerRef.value, dropdownRef.value)) return;
         closeDropdown();
       };
 

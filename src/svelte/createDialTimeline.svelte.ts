@@ -53,6 +53,7 @@ export function createDialTimeline<T extends TimelineConfig>(
   ));
   const panelOptions = () => ({
     retainOnUnmount: hasStableId,
+    adoptByName: true,
     legacyId,
     persist: options?.persist,
     kind: 'timeline' as const,

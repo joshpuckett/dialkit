@@ -1,8 +1,9 @@
-// The version gallery shown at the top of a panel when `versions` is
-// 'thumbnails': Save version, the all-versions toggle, and one thumbnail per
-// version. Plain DOM, so every framework mounts the same thing.
+// The version gallery shown at the top of every panel: New version, the
+// all-versions toggle, and one thumbnail per version. Plain DOM, so every
+// framework mounts the same thing.
 
 import { DialStore } from '../store/DialStore';
+import { subscribeSourceWriter } from '../source-writer';
 import { ICON_CLOSE, ICON_GRID, ICON_PLUS } from '../icons';
 import { element, icon, svg, type Mounted } from '../vanilla/dom';
 import { ArrivalStore, saveVersionWithAppshot } from './appshot';
@@ -10,8 +11,21 @@ import { deleteVersion, listVersions, openVersionsOverview, renameVersion, selec
 import type { VersionGridHandle } from './grid';
 import { ThumbnailStore, versionKey } from './thumbnails';
 
-/** How a panel shows its versions: captured thumbnails (default), or a menu. */
+/**
+ * @deprecated Ignored: panels always show the version gallery. `'menu'` was removed
+ * in 2.3; the type stays so code that passes `versions` keeps building.
+ */
 export type DialVersions = 'menu' | 'thumbnails';
+
+/** Says once per page that `versions="menu"` is ignored now. */
+export function warnVersionsMenu(versions: unknown): void {
+  if (versions !== 'menu') return;
+  const flag = Symbol.for('dialkit.versionsMenuWarned');
+  const registry = globalThis as unknown as Record<symbol, boolean | undefined>;
+  if (registry[flag]) return;
+  registry[flag] = true;
+  console.warn('[dialkit] versions="menu" is no longer supported and is ignored; panels show the version gallery.');
+}
 
 export interface VersionGalleryProps {
   panelId: string;
@@ -31,7 +45,7 @@ export function mountVersionGallery(host: HTMLElement, initial: VersionGalleryPr
   const actions = element('div', 'dialkit-versions-actions');
   const save = element('button', 'dialkit-versions-button');
   save.dataset.primary = 'true';
-  save.append(icon(ICON_PLUS, '', '0 0 24 24'), 'Save version');
+  save.append(icon(ICON_PLUS, '', '0 0 24 24'), 'New version');
   const toggle = element('button', 'dialkit-versions-button');
   toggle.dataset.icon = 'true';
   const grid = svg('svg', { viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': 'true' });
@@ -46,14 +60,16 @@ export function mountVersionGallery(host: HTMLElement, initial: VersionGalleryPr
 
   const thumbs = new Map<string, HTMLElement>();
 
-  // With the grid open it's unclear which version Copy would copy, so the
-  // panel's copy button is disabled until the grid closes.
+  // With the grid open it's unclear which version Copy prompt (or Save changes)
+  // would act on, so the panel's buttons marked `data-version-action` are disabled
+  // until the grid closes. Save changes mounts and unmounts with the dev server's writer.
   const syncCopy = (disabled: boolean) => {
     const panel = root.closest('.dialkit-folder');
     panel?.toggleAttribute('data-version-overview', disabled);
-    const copy = panel?.querySelector<HTMLButtonElement>('.dialkit-toolbar-primary[data-wide]');
-    if (copy) copy.disabled = disabled;
+    panel?.querySelectorAll<HTMLButtonElement>('button[data-version-action]').forEach((button) => { button.disabled = disabled; });
   };
+  // After the adapter has rendered the change.
+  const stopWriter = subscribeSourceWriter(() => requestAnimationFrame(() => { if (!destroyed) syncCopy(!!overview); }));
 
   // These states exclude each other: each would otherwise act on a version list
   // or a live page that the one in progress is about to change.
@@ -71,7 +87,7 @@ export function mountVersionGallery(host: HTMLElement, initial: VersionGalleryPr
     toggle.setAttribute('aria-pressed', String(!!overview || opening));
     root.toggleAttribute('data-overview', !!overview);
     syncCopy(!!overview);
-    // The grid only shows the versions it opened with, so saving waits for it to close.
+    // The grid only shows the versions it opened with, so a new version waits for it to close.
     save.disabled = busy();
     toggle.setAttribute('aria-label', `All versions (${versions.length})`);
     toggle.title = `All versions (${versions.length})`;
@@ -236,6 +252,7 @@ export function mountVersionGallery(host: HTMLElement, initial: VersionGalleryPr
       destroyed = true;
       overview?.close();
       syncCopy(false);
+      stopWriter();
       watcher.stop();
       stopStore();
       stopThumbnails();

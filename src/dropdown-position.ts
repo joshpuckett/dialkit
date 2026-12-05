@@ -1,3 +1,5 @@
+import { getActiveElement } from './dom-root';
+
 export type DropdownPosition = {
   top: number;
   left: number;
@@ -123,7 +125,7 @@ export function clipAnchorRect(section: Element | null, clipKey: string, stepKey
 
 /** Hands focus back to the bar of a dismissed editor, unless focus has already moved on. */
 export function returnFocusToClip(section: Element | null, clipKey: string): void {
-  const active = document.activeElement;
+  const active = getActiveElement(section) ?? getActiveElement();
   if (active && active !== document.body && !active.closest('.dialkit-timeline-popover')) return;
   clipBar(section, clipKey)?.focus({ preventScroll: true });
 }
