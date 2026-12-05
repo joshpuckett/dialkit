@@ -12,6 +12,7 @@
 import { DialStore, type ControlMeta, type DialValue } from '../../store/DialStore';
 import { TimelineStore, type TimelineClipMeta, type TimelineMeta } from '../../store/TimelineStore';
 import {
+  compiledClipFor,
   computeClipStaticFromValues,
   formatRulerSeconds,
   formatStepLabel,
@@ -142,7 +143,8 @@ export function mountTimelineSection(dock: HTMLElement, initial: TimelineMeta, d
   const expandedTracks = new Set<string>();
   let values = DialStore.getValues(id);
   let panel = DialStore.getPanel(id);
-  // Resolved clip timing, kept until that clip's values or meta change.
+  // Resolved clip timing for a timeline this code did not compile (see `statFor`),
+  // kept until that clip's values or meta change.
   const stats = new Map<string, { clip: TimelineClipMeta; stat: TimelineClipStatic }>();
   const rows = new Map<string, Row>();
   let rowModels: RowModel[] = [];
@@ -438,6 +440,10 @@ export function mountTimelineSection(dock: HTMLElement, initial: TimelineMeta, d
   };
 
   function statFor(clip: TimelineClipMeta): TimelineClipStatic {
+    // The clip as the timeline's own hook compiled it: one compilation per edit,
+    // and a clip keeps its object until its values change.
+    const compiled = compiledClipFor(meta.clips, values, clip);
+    if (compiled) return compiled;
     const cached = stats.get(clip.key);
     if (cached?.clip === clip) return cached.stat;
     const stat = computeClipStaticFromValues(values, clip, meta.duration);

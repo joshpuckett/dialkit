@@ -1,14 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import { TimelineStore } from '../store/TimelineStore';
-import { computeStaticTimeline, parseTimelineConfig } from '../timeline-core';
+import { useEffect, useId, useMemo, useSyncExternalStore } from 'react';
 import type { DialTimelineValues, TimelineConfig } from '../timeline-core';
-import {
-  buildTimelineMeta,
-  buildTimelineValues,
-  resolveTimelineLoop,
-  type DialTimelineOptions,
-} from '../timeline/adapter';
-import { useDialStorePanel, useSerialized } from './useDialStorePanel';
+import type { DialTimelineOptions } from '../timeline/adapter';
+import { createTimelineBinding } from '../timeline/binding';
 
 export type {
   TimelineClipConfig,
@@ -27,94 +20,55 @@ export type {
 
 export type UseDialTimelineOptions = DialTimelineOptions;
 
+// The timeline lifecycle as React says it: one binding per id, staged during
+// render, registered while mounted, and told about changes after each commit.
+// The binding owns everything else (see timeline/binding.ts), so fixes to
+// StrictMode or HMR behavior belong there and every adapter gets them.
 export function useDialTimeline<T extends TimelineConfig>(
   name: string,
   config: T,
   options?: UseDialTimelineOptions
 ): DialTimelineValues<T> {
-  const serializedConfig = useSerialized(config);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const parsed = useMemo(() => parseTimelineConfig(config), [serializedConfig]);
+  const instanceId = useId();
+  // Not derived from the name: renaming a timeline must not discard its tuned values.
+  const id = options?.id ?? `dialkit-${instanceId}`;
+  const retainOnUnmount = options?.id !== undefined;
+  const staged = {
+    name,
+    config,
+    options: { persist: options?.persist, autoplay: options?.autoplay, loop: options?.loop },
+  };
 
-  // Clip values live in DialStore under the timeline's panel id, so presets,
-  // persistence, reset, and copy all work on timing data for free.
-  const binding = useDialStorePanel(name, parsed.dialConfig, {
-    id: options?.id,
-    persist: options?.persist,
-    kind: 'timeline',
-  });
-  const panelId = binding.id;
-  const flatValues = useSyncExternalStore(binding.subscribe, binding.getFlatValues, binding.getFlatValues);
-
-  // Edit-time pass: resolve all stored values and let live, emergent durations
-  // (notably physics springs) extend the authored timeline window. This only
-  // re-runs when a value is edited — never merely because the clock ticks.
-  const staticTimeline = useMemo(
-    () => computeStaticTimeline(parsed, flatValues),
-    [parsed, flatValues]
-  );
-  const timelineDuration = staticTimeline.duration;
-  const staticClips = staticTimeline.clips;
-
-  const parsedRef = useRef(parsed);
-  parsedRef.current = parsed;
-  const optionsRef = useRef(options);
-  optionsRef.current = options;
-
-  const { enabled: loopEnabled, start: loopStart } = resolveTimelineLoop(options?.loop);
-
-  const buildMeta = useCallback(
-    () => buildTimelineMeta(
-      panelId,
-      name,
-      timelineDuration,
-      parsedRef.current,
-      loopEnabled ? { from: loopStart } : false
-    ),
-    [panelId, name, timelineDuration, loopEnabled, loopStart]
-  );
-
-  // Transport registration mirrors the panel lifecycle: register on mount,
-  // push structure changes without resetting the playhead. The register
-  // effect reads buildMeta through a ref so meta changes (loop, structure)
-  // flow through update() below instead of re-registering — a re-register
-  // would reset the playhead.
-  const buildMetaRef = useRef(buildMeta);
-  buildMetaRef.current = buildMeta;
-  useEffect(() => {
-    TimelineStore.register(buildMetaRef.current(), { autoplay: optionsRef.current?.autoplay ?? true });
-    return () => TimelineStore.unregister(panelId);
-  }, [panelId]);
-
-  const mountedRef = useRef(false);
-  useEffect(() => {
-    if (!mountedRef.current) {
-      mountedRef.current = true;
-      return;
-    }
-    TimelineStore.update(buildMeta());
-  }, [buildMeta, parsed]);
-
-  const subscribeTransport = useCallback(
-    (callback: () => void) => TimelineStore.subscribe(panelId, callback),
-    [panelId]
-  );
-  const getTransport = useCallback(() => TimelineStore.getTransport(panelId), [panelId]);
-  const transport = useSyncExternalStore(subscribeTransport, getTransport, getTransport);
-
-  const play = useCallback(() => TimelineStore.play(panelId), [panelId]);
-  const pause = useCallback(() => TimelineStore.pause(panelId), [panelId]);
-  const replay = useCallback(() => TimelineStore.replay(panelId), [panelId]);
-  const seek = useCallback((time: number) => TimelineStore.seek(panelId, time), [panelId]);
-
-  // Frame pass: only the time-dependent fields, sampling cached curve params.
-  return useMemo(
-    () => buildTimelineValues<T>(staticClips, transport, timelineDuration, loopStart, {
-      play,
-      pause,
-      replay,
-      seek,
+  const binding = useMemo(
+    () => createTimelineBinding<T>({
+      id,
+      retainOnUnmount,
+      // 2.1's generated id, so data it saved for a timeline without an id still loads.
+      legacyId: (current) => `${current}-${instanceId}`,
+      ...staged,
     }),
-    [staticClips, transport, timelineDuration, loopStart, play, pause, replay, seek]
+    // The binding hears of every later name, config and option through stage().
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [id, retainOnUnmount, instanceId]
   );
+
+  // Render-safe: records only, so values resolve against this render's config.
+  // A config that is memoized or module-stable is not serialized again, which
+  // matters at the 60Hz this re-renders during playback.
+  binding.stage(staged);
+
+  useEffect(() => {
+    binding.connect();
+    return () => binding.disconnect();
+  }, [binding]);
+
+  // Push changes without re-registering, which would reset the playhead. The
+  // binding compares what it last told the stores, so an unchanged render
+  // costs nothing.
+  useEffect(() => {
+    binding.update();
+  });
+
+  // The same object until the transport, a clip's values or the loop start change.
+  return useSyncExternalStore(binding.subscribe, binding.getValues, binding.getValues);
 }

@@ -1,12 +1,14 @@
 // Framework-agnostic timeline logic: config parsing, value interpolation,
-// and per-frame clip-state derivation. The React hook (and future Solid/
-// Svelte/Vue adapters) stay thin wrappers over this module.
+// and per-frame clip-state derivation. Every adapter's hook reaches it through
+// the binding in timeline/binding.ts.
 //
-// The computation is split in two so the 60Hz clock stays cheap:
-//   computeStaticClips  — everything derivable from stored values alone
-//                         (runs only when a value is edited)
-//   computeClipState    — the time-dependent fields for one clip
-//                         (runs per frame, sampling cached curve params)
+// The work is split in three so the 60Hz clock stays cheap:
+//   parseTimelineConfig    a config into dials and rows
+//                          (runs when the config changes)
+//   computeStaticTimeline  everything derivable from stored values alone, one
+//                          clip at a time (an edit recompiles the clips it touched)
+//   computeClipState       the time-dependent fields for one clip
+//                          (runs per frame, sampling cached curve params)
 //
 // Internally every animating clip is a sequence of steps: a from/to clip is
 // one implicit step, a `steps` clip is several chained ones, and a `props`
@@ -444,11 +446,12 @@ function setDialPath(dialConfig: DialConfig, path: string, value: DialConfig): v
 
 export function parseTimelineConfig(config: TimelineConfig): ParsedTimeline {
   const entries = collectClipEntries(config);
+  const totals = entries.map(({ clip }) => defaultClipDuration(clip));
 
   let maxEnd = 0;
-  for (const { clip } of entries) {
-    maxEnd = Math.max(maxEnd, nonNegativeFinite(clip.at) + defaultClipDuration(clip));
-  }
+  entries.forEach(({ clip }, index) => {
+    maxEnd = Math.max(maxEnd, nonNegativeFinite(clip.at) + totals[index]);
+  });
 
   // Exact fit: the window ends when the content does, so a looping timeline
   // plays one full pass and wraps with no dead tail. Ceil (never round) to
@@ -490,7 +493,7 @@ export function parseTimelineConfig(config: TimelineConfig): ParsedTimeline {
     const hasSteps = Boolean(clip.steps?.length) && !clip.props;
     const hasProps = Boolean(clip.props);
     const single = isTransitionConfig(clip.transition) ? clip.transition : undefined;
-    const total = defaultClipDuration(clip);
+    const total = totals[index];
     const defaultCurve = single ?? DEFAULT_CLIP_TRANSITION;
     const clipAt = nonNegativeFinite(clip.at);
 
@@ -780,14 +783,122 @@ function resolvedAtPath(resolved: Record<string, unknown>, path: string): Record
   return isPlainObject(node) ? node : {};
 }
 
+/** One clip of a compilation. */
+type CompiledClip = {
+  /** As built: a looping clip ends where the authored window does. */
+  built: TimelineClipStatic;
+  /** `built`, or its copy ending where the grown timeline does. */
+  placed: TimelineClipStatic;
+};
+
+/** What a parsed timeline compiled to, for the values it was last compiled with. */
+type Compilation = {
+  parsed: ParsedTimeline;
+  values: Record<string, DialValue>;
+  clips: CompiledClip[];
+  built: TimelineClipStatic[];
+  timeline: TimelineStaticState;
+};
+
+// One compilation per parsed config, kept under its clip list: the list is what
+// a timeline's meta carries, so the dock, which holds only the meta, reaches the
+// clips the hook compiled. Both ask with the same value snapshot, and whoever
+// asks second gets what the first built. A WeakMap of this module: a second
+// copy of the code on the page finds nothing here and compiles for itself.
+const compilations = new WeakMap<readonly TimelineClipMeta[], Compilation>();
+
+/** The clips with a stored value that differs between two snapshots. */
+function clipsWithChangedValues(
+  clips: readonly TimelineClipMeta[],
+  previous: Record<string, DialValue>,
+  next: Record<string, DialValue>
+): Set<number> {
+  const changed = new Set<number>();
+  const paths: string[] = [];
+  for (const path in next) if (previous[path] !== next[path]) paths.push(path);
+  for (const path in previous) if (!(path in next)) paths.push(path);
+  if (!paths.length) return changed;
+  clips.forEach((clip, index) => {
+    const prefix = `${clip.key}.`;
+    if (paths.some((path) => path.startsWith(prefix))) changed.add(index);
+  });
+  return changed;
+}
+
+/** The dial config narrowed to the folder at `path`, so one clip resolves without the rest. */
+function dialConfigAt(dialConfig: DialConfig, path: string): DialConfig {
+  const narrowed: DialConfig = {};
+  const segments = path.split('.');
+  let source: unknown = dialConfig;
+  let target = narrowed;
+  segments.forEach((segment, index) => {
+    source = isPlainObject(source) ? source[segment] : undefined;
+    if (index === segments.length - 1) {
+      if (source !== undefined) target[segment] = source as DialConfig[string];
+    } else {
+      target = (target[segment] = {}) as DialConfig;
+    }
+  });
+  return narrowed;
+}
+
+function compile(parsed: ParsedTimeline, values: Record<string, DialValue>): Compilation {
+  const kept = compilations.get(parsed.clips);
+  const previous = kept?.parsed === parsed ? kept : undefined;
+  if (previous?.values === values) return previous;
+
+  // Only the clips whose values changed are built again. The rest keep their
+  // objects, which is how the frame pass and the dock know they are untouched.
+  const changed = previous && clipsWithChangedValues(parsed.clips, previous.values, values);
+  if (previous && changed!.size === 0) {
+    previous.values = values;
+    return previous;
+  }
+  // The first compilation, or an edit to most clips at once (a version loaded,
+  // a reset), resolves the whole config in one walk.
+  const everything = previous && changed!.size * 2 <= parsed.clips.length
+    ? undefined
+    : (resolveDialValues(parsed.dialConfig, values) as Record<string, unknown>);
+  const built = parsed.clips.map((clip, index) => {
+    if (previous && !changed!.has(index)) return previous.built[index];
+    const resolved = everything
+      ?? (resolveDialValues(dialConfigAt(parsed.dialConfig, clip.key), values) as Record<string, unknown>);
+    return buildClipStatic(resolvedAtPath(resolved, clip.key), clip, parsed.duration);
+  });
+
+  // Live values can put content past the authored window (most often a physics
+  // spring, whose length follows its stiffness and damping): the timeline grows
+  // to hold it. The parsed duration stays the minimum, so shortening a clip
+  // never removes the original editing room.
+  const maxEnd = built.reduce((end, clip) => Math.max(end, clip.at + clip.duration), parsed.duration);
+  const duration = maxEnd > parsed.duration
+    ? Math.ceil(maxEnd * 100 - 1e-4) / 100
+    : parsed.duration;
+
+  const clips = built.map((clip, index): CompiledClip => {
+    if (duration === parsed.duration || clip.loop !== 'repeat') return { built: clip, placed: clip };
+    const before = previous?.clips[index];
+    return before?.built === clip && before.placed.end === duration
+      ? before
+      : { built: clip, placed: { ...clip, end: duration } };
+  });
+
+  const compilation: Compilation = {
+    parsed,
+    values,
+    clips,
+    built,
+    timeline: { duration, clips: clips.map((clip) => clip.placed) },
+  };
+  compilations.set(parsed.clips, compilation);
+  return compilation;
+}
+
 export function computeStaticClips(
   parsed: ParsedTimeline,
   flatValues: Record<string, DialValue>
 ): TimelineClipStatic[] {
-  const resolved = resolveDialValues(parsed.dialConfig, flatValues) as Record<string, unknown>;
-  return parsed.clips.map((clip) =>
-    buildClipStatic(resolvedAtPath(resolved, clip.key), clip, parsed.duration)
-  );
+  return compile(parsed, flatValues).built;
 }
 
 export type TimelineStaticState = {
@@ -796,37 +907,35 @@ export type TimelineStaticState = {
 };
 
 /**
- * Resolves the editable clip model and grows the timeline when a live value
- * creates content beyond its authored window. This is most important for
- * physics springs: changing stiffness/damping changes their emergent length.
- * The parsed duration remains the minimum, so shortening a clip never removes
- * the original editing room.
+ * The compiled timeline: every clip resolved from its stored values, and the
+ * one duration everything else reads, which is the authored window grown to
+ * hold whatever the values put past it. The same object comes back until a
+ * clip's values change, and a clip keeps its object until its own values do.
  */
 export function computeStaticTimeline(
   parsed: ParsedTimeline,
   flatValues: Record<string, DialValue>
 ): TimelineStaticState {
-  let clips = computeStaticClips(parsed, flatValues);
-  const maxEnd = clips.reduce(
-    (end, clip) => Math.max(end, clip.at + clip.duration),
-    parsed.duration
-  );
-  const duration = maxEnd > parsed.duration
-    ? Math.ceil(maxEnd * 100 - 1e-4) / 100
-    : parsed.duration;
-
-  if (duration !== parsed.duration) {
-    clips = clips.map((clip) =>
-      clip.loop === 'repeat' ? { ...clip, end: duration } : clip
-    );
-  }
-
-  return { duration, clips };
+  return compile(parsed, flatValues).timeline;
 }
 
-/** The dock's resolver: the same static model the hook animates with,
- * rebuilt from flat stored values — bars, popovers, and playback can never
- * disagree about geometry. */
+/**
+ * A registered timeline's clip as its hook compiled it, found from the clip
+ * list its meta carries. Undefined when this copy of the code never compiled
+ * that list (a meta registered by hand, or by another copy of DialKit).
+ */
+export function compiledClipFor(
+  clips: readonly TimelineClipMeta[],
+  values: Record<string, DialValue>,
+  clip: TimelineClipMeta
+): TimelineClipStatic | undefined {
+  const parsed = compilations.get(clips)?.parsed;
+  if (!parsed) return undefined;
+  return compile(parsed, values).timeline.clips[clips.indexOf(clip)];
+}
+
+/** One clip resolved from flat stored values and its row alone, for a timeline
+ * whose config this code never parsed (see `compiledClipFor`). */
 export function computeClipStaticFromValues(
   values: Record<string, DialValue>,
   clip: TimelineClipMeta,
@@ -1058,8 +1167,7 @@ function stepAtPosition(steps: TimelineStepStatic[], pos: number): TimelineStepS
   return steps[steps.length - 1];
 }
 
-/** One property's value at a cycle position — the hold rule in one place,
- * shared by the frame pass and the waveform sampler. */
+/** One property's value at a cycle position — the hold rule in one place. */
 function evalPropAtPos(steps: TimelineStepStatic[], prop: string, pos: number): unknown {
   const step = stepAtPosition(steps, pos);
   const within = Math.max(0, pos - step.offset);

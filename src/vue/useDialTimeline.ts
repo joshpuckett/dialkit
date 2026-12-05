@@ -1,12 +1,6 @@
 import { computed, onMounted, onUnmounted, shallowRef, watch, type ComputedRef } from 'vue';
-import { DialStore } from '../store/DialStore';
-import { TimelineStore } from '../store/TimelineStore';
 import {
-  buildTimelineMeta,
-  buildTimelineValues,
-  computeStaticTimeline,
-  parseTimelineConfig,
-  resolveTimelineLoop,
+  createTimelineBinding,
   type DialTimelineOptions,
   type DialTimelineValues,
   type TimelineConfig,
@@ -21,94 +15,50 @@ export function useDialTimeline<T extends TimelineConfig>(
   config: T,
   options?: UseDialTimelineOptions
 ): ComputedRef<DialTimelineValues<T>> {
-  const hasStableId = options?.id !== undefined;
   // Not derived from the name: renaming a panel must not discard its tuned values.
-  const panelId = options?.id ?? `dialkit-timeline-${++timelineInstance}`;
+  const id = options?.id ?? `dialkit-timeline-${++timelineInstance}`;
   // 2.1's generated id, so data it saved for a timeline without an id still loads.
   const legacyId = `${name}-${timelineInstance}`;
-  const serializedConfig = computed(() => JSON.stringify(config));
-  const serializedPersist = computed(() => JSON.stringify(options?.persist));
-  const serializedLoop = computed(() => JSON.stringify(options?.loop));
-  const parsed = computed(() => {
-    serializedConfig.value;
-    return parseTimelineConfig(config);
+  const currentOptions = () => ({ persist: options?.persist, autoplay: options?.autoplay, loop: options?.loop });
+  const binding = createTimelineBinding<T>({
+    id,
+    retainOnUnmount: options?.id !== undefined,
+    adoptByName: true,
+    legacyId,
+    name,
+    config,
+    options: currentOptions(),
   });
-  const flatValues = shallowRef(DialStore.getValues(panelId));
-  const transport = shallowRef(TimelineStore.getTransport(panelId));
-  const staticTimeline = computed(() => computeStaticTimeline(parsed.value, flatValues.value));
-  const meta = computed(() => {
-    serializedLoop.value;
-    return buildTimelineMeta(
-      panelId,
-      name,
-      staticTimeline.value.duration,
-      parsed.value,
-      options?.loop
-    );
-  });
-  let mounted = false;
-  let unsubscribeValues: (() => void) | undefined;
-  let unsubscribeTransport: (() => void) | undefined;
+  // Bumped by the stores: a transport tick, a value edit, a registration.
+  const changes = shallowRef(0);
+  let stop: (() => void) | undefined;
 
-  const play = () => TimelineStore.play(panelId);
-  const pause = () => TimelineStore.pause(panelId);
-  const replay = () => TimelineStore.replay(panelId);
-  const seek = (time: number) => TimelineStore.seek(panelId, time);
-
-  watch([serializedConfig, serializedPersist], () => {
-    if (!mounted) return;
-    DialStore.updatePanel(panelId, name, parsed.value.dialConfig, undefined, {
-      retainOnUnmount: hasStableId,
-      adoptByName: true,
-      legacyId,
-      persist: options?.persist,
-      kind: 'timeline',
-    });
-    flatValues.value = DialStore.getValues(panelId);
+  // Staging is a computed, so values follow a reactive config or options object
+  // as soon as they are read, before the watcher below tells the stores. The
+  // binding reads both in full, which is what tracks one edited in place.
+  const staged = computed(() => {
+    binding.stage({ config, options: currentOptions() }, { force: true });
+    return {};
   });
 
-  watch(meta, (nextMeta) => {
-    if (mounted) TimelineStore.update(nextMeta);
-  });
+  watch(staged, () => binding.update());
 
   onMounted(() => {
-    unsubscribeValues = DialStore.subscribe(panelId, () => {
-      flatValues.value = DialStore.getValues(panelId);
+    binding.connect();
+    stop = binding.subscribe(() => {
+      changes.value++;
     });
-    unsubscribeTransport = TimelineStore.subscribe(panelId, () => {
-      transport.value = TimelineStore.getTransport(panelId);
-    });
-
-    DialStore.registerPanel(panelId, name, parsed.value.dialConfig, undefined, {
-      retainOnUnmount: hasStableId,
-      adoptByName: true,
-      legacyId,
-      persist: options?.persist,
-      kind: 'timeline',
-    });
-    flatValues.value = DialStore.getValues(panelId);
-    TimelineStore.register(meta.value, { autoplay: options?.autoplay ?? true });
-    transport.value = TimelineStore.getTransport(panelId);
-    mounted = true;
+    changes.value++;
   });
 
   onUnmounted(() => {
-    if (!mounted) return;
-    mounted = false;
-    unsubscribeValues?.();
-    unsubscribeTransport?.();
-    TimelineStore.unregister(panelId);
-    DialStore.unregisterPanel(panelId);
+    stop?.();
+    binding.disconnect();
   });
 
   return computed(() => {
-    const currentStatic = staticTimeline.value;
-    return buildTimelineValues<T>(
-      currentStatic.clips,
-      transport.value,
-      currentStatic.duration,
-      resolveTimelineLoop(options?.loop).start,
-      { play, pause, replay, seek }
-    );
+    staged.value;
+    changes.value;
+    return binding.getValues();
   });
 }

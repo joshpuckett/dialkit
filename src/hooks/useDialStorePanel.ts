@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef } from 'react';
+import { useEffect, useId, useMemo } from 'react';
 import { createPanelBinding } from '../store/DialStore';
 import type { DialConfig, DialKitPersistOptions, PanelBinding, ShortcutConfig } from '../store/DialStore';
 
@@ -9,17 +9,6 @@ export interface UseDialStorePanelOptions {
   shortcuts?: Record<string, ShortcutConfig>;
   onAction?: (action: string) => void;
   kind?: 'timeline';
-}
-
-// Serialize with a referential short-circuit: consumers can re-render at 60Hz
-// during timeline playback, and re-stringifying an unchanged config every
-// frame is wasted work whenever the object is memoized or module-stable.
-export function useSerialized(value: unknown): string {
-  const ref = useRef<{ value: unknown; text: string }>();
-  if (!ref.current || !Object.is(ref.current.value, value)) {
-    ref.current = { value, text: JSON.stringify(value) };
-  }
-  return ref.current.text;
 }
 
 // The DialStore panel lifecycle shared by useDialKit and useDialTimeline, as

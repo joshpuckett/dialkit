@@ -1,13 +1,5 @@
 import { untrack } from 'svelte';
-import { DialStore } from 'dialkit/store';
-import {
-  TimelineStore,
-  buildTimelineMeta,
-  buildTimelineValues,
-  computeStaticTimeline,
-  parseTimelineConfig,
-  resolveTimelineLoop,
-} from 'dialkit/timeline';
+import { createTimelineBinding } from 'dialkit/timeline';
 import type {
   DialTimelineOptions,
   DialTimelineValues,
@@ -23,88 +15,56 @@ export function createDialTimeline<T extends TimelineConfig>(
   config: T,
   options?: CreateDialTimelineOptions
 ): DialTimelineValues<T> {
-  const hasStableId = options?.id !== undefined;
   // Not derived from the name: renaming a timeline must not discard its tuned values.
-  const panelId = options?.id ?? `dialkit-timeline-${++timelineInstance}`;
+  const id = options?.id ?? `dialkit-timeline-${++timelineInstance}`;
   // 2.1's generated id, so data it saved for a timeline without an id still loads.
   const legacyId = `${name}-${timelineInstance}`;
-  const serializedConfig = $derived(JSON.stringify(config));
-  const serializedPersist = $derived(JSON.stringify(options?.persist));
-  // Reparsed only when the config's content changes, which keeps `clips` stable.
-  const parsed = $derived.by(() => {
-    void serializedConfig;
-    return untrack(() => parseTimelineConfig(config));
-  });
-  let flatValues = $state(DialStore.getValues(panelId));
-  let transport = $state(TimelineStore.getTransport(panelId));
-  const staticTimeline = $derived(computeStaticTimeline(parsed, flatValues));
-  const actions = {
-    play: () => TimelineStore.play(panelId),
-    pause: () => TimelineStore.pause(panelId),
-    replay: () => TimelineStore.replay(panelId),
-    seek: (time: number) => TimelineStore.seek(panelId, time),
-  };
-  const resolved = $derived(buildTimelineValues<T>(
-    staticTimeline.clips,
-    transport,
-    staticTimeline.duration,
-    resolveTimelineLoop(options?.loop).start,
-    actions
-  ));
-  const panelOptions = () => ({
-    retainOnUnmount: hasStableId,
+  const currentOptions = () => ({ persist: options?.persist, autoplay: options?.autoplay, loop: options?.loop });
+  const binding = createTimelineBinding<T>({
+    id,
+    retainOnUnmount: options?.id !== undefined,
     adoptByName: true,
     legacyId,
-    persist: options?.persist,
-    kind: 'timeline' as const,
+    name,
+    config,
+    options: untrack(currentOptions),
   });
 
-  // Registered once per id. Everything later goes through the updates below,
+  // Staging is derived, so values follow a config or options held in `$state` as
+  // soon as they are read, before the effect below tells the stores. The binding
+  // reads both in full, which is what tracks one edited in place.
+  const staged = $derived.by(() => {
+    binding.stage({ config, options: currentOptions() }, { force: true });
+    return {};
+  });
+
+  // Replaced by the stores: a transport tick, a value edit, a registration.
+  let changes = $state.raw({});
+  const resolved = $derived.by(() => {
+    void staged;
+    void changes;
+    return binding.getValues();
+  });
+
+  // Registered once per id. Everything later goes through the update below,
   // because registering again would reset the playhead.
   $effect(() => {
-    untrack(() => {
-      DialStore.registerPanel(panelId, name, parsed.dialConfig, undefined, panelOptions());
-      const initialValues = DialStore.getValues(panelId);
-      flatValues = initialValues;
-      const initialStatic = computeStaticTimeline(parsed, initialValues);
-      TimelineStore.register(
-        buildTimelineMeta(panelId, name, initialStatic.duration, parsed, options?.loop),
-        { autoplay: options?.autoplay ?? true }
-      );
-      transport = TimelineStore.getTransport(panelId);
+    untrack(binding.connect);
+    changes = {};
+    const stop = binding.subscribe(() => {
+      changes = {};
     });
-
-    const unsubscribeValues = DialStore.subscribe(panelId, () => {
-      flatValues = DialStore.getValues(panelId);
-    });
-    const unsubscribeTransport = TimelineStore.subscribe(panelId, () => {
-      transport = TimelineStore.getTransport(panelId);
-    });
-
     return () => {
-      unsubscribeValues();
-      unsubscribeTransport();
-      TimelineStore.unregister(panelId);
-      DialStore.unregisterPanel(panelId);
+      stop();
+      binding.disconnect();
     };
   });
 
-  // The first run only records the dependencies: the effect above has just
-  // registered this same state.
-  let registered = false;
+  // Declared after the effect that connects, so its first run finds the stores
+  // already told this same state and changes nothing.
   $effect(() => {
-    const { dialConfig } = parsed;
-    void serializedPersist;
-    if (!registered) {
-      registered = true;
-      return;
-    }
-    untrack(() => DialStore.updatePanel(panelId, name, dialConfig, undefined, panelOptions()));
-  });
-
-  $effect(() => {
-    const meta = buildTimelineMeta(panelId, name, staticTimeline.duration, parsed, options?.loop);
-    untrack(() => TimelineStore.update(meta));
+    void staged;
+    untrack(() => binding.update());
   });
 
   return reactiveProxy(() => resolved) as DialTimelineValues<T>;

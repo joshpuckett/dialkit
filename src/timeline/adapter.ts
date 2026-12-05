@@ -83,8 +83,9 @@ export function buildTimelineValues<T extends TimelineConfig>(
   loopStart: number,
   actions: TimelineActions
 ): DialTimelineValues<T> {
-  // The transport learns about a new duration in an effect, one render after
-  // the clips do. Keep this frame consistent with the clips it is built from.
+  // A config staged during a render reaches the transport in an effect, one
+  // render after the clips are compiled from it. Keep this frame consistent
+  // with the clips it is built from.
   const time = Math.min(transport.time, timelineDuration);
   const result: Record<string, unknown> = {
     time,

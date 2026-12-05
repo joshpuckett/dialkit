@@ -13,6 +13,9 @@ export {
 } from './adapter';
 export type { ClipDragOptions, DialTimelineOptions, TimelineActions, TimelineWheelOptions } from './adapter';
 
+export { createTimelineBinding } from './binding';
+export type { TimelineBinding, TimelineBindingInit, TimelineBindingOptions, TimelineBindingUpdate } from './binding';
+
 export {
   clampClipMove,
   clampClipResizeEnd,

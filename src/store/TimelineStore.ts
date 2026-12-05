@@ -49,10 +49,20 @@ export type TimelineTransport = {
 type Listener = () => void;
 
 type Scrub = {
+  /** The timeline being scrubbed: it can move to a new id with its transport (see `release`). */
+  id: string;
   /** Gestures currently holding the transport. */
   holds: number;
   /** Play again when the last hold ends. */
   resume: boolean;
+};
+
+/** An unregistered timeline's playback, kept for the rest of the task in case it comes straight back. */
+type ReleasedTimeline = {
+  /** The meta the passes in `transport.wraps` were counted against. */
+  meta: TimelineMeta;
+  transport: TimelineTransport;
+  scrub: Scrub | undefined;
 };
 
 /** Length of the repeating span — the whole timeline unless a loop region
@@ -92,6 +102,9 @@ class TimelineStoreClass {
   private timelines: Map<string, TimelineMeta> = new Map();
   private transports: Map<string, TimelineTransport> = new Map();
   private scrubs: Map<string, Scrub> = new Map();
+  /** Playback of timelines unregistered in the current task, held out of sight
+   * until a registration takes it back or the microtask drops it. */
+  private released: Map<string, ReleasedTimeline> = new Map();
   private listeners: Map<string, Set<Listener>> = new Map();
   private globalListeners: Set<Listener> = new Set();
   private registrationCounts: Map<string, number> = new Map();
@@ -99,7 +112,12 @@ class TimelineStoreClass {
   private rafId: number | null = null;
   private lastTick = 0;
 
-  register(meta: TimelineMeta, options: { autoplay: boolean }): void {
+  /**
+   * `adoptFrom` names the id this timeline's panel state was adopted from, when a
+   * hot update remounted it under a new generated id (see `subscribePanelMoves`
+   * in the panel store): playback released under that id continues under this one.
+   */
+  register(meta: TimelineMeta, options: { autoplay: boolean; adoptFrom?: string }): void {
     const existing = this.timelines.get(meta.id);
     if (existing && existing.name !== meta.name) {
       console.warn(
@@ -108,7 +126,8 @@ class TimelineStoreClass {
       );
     }
     this.registrationCounts.set(meta.id, (this.registrationCounts.get(meta.id) ?? 0) + 1);
-    this.applyMeta(meta, options.autoplay);
+    const returning = !existing && this.restoreReleased(meta.id, options.adoptFrom);
+    this.applyMeta(meta, options.autoplay, returning);
   }
 
   update(meta: TimelineMeta): void {
@@ -124,6 +143,7 @@ class TimelineStoreClass {
     }
 
     this.registrationCounts.delete(id);
+    this.release(id);
     this.timelines.delete(id);
     this.transports.delete(id);
     this.scrubs.delete(id);
@@ -133,6 +153,42 @@ class TimelineStoreClass {
     if (this.listeners.get(id)?.size === 0) this.listeners.delete(id);
     this.listCache = null;
     this.notifyGlobal();
+  }
+
+  /**
+   * Keeps an unregistering timeline's playhead, play state, loop passes and any
+   * scrub in progress until the current task's synchronous work is done. A hot
+   * update unregisters a timeline and registers it again in one run (React with
+   * the same id; Solid, Svelte and Vue under a new one, which the panel store
+   * reports as a move), and it must not send the playhead back to the start or
+   * start a paused timeline playing. This is the window the panel store keeps
+   * values for, and for the same reason: a microtask is the shortest that spans
+   * the run. A timeline that registers in a later task starts fresh.
+   */
+  private release(id: string): void {
+    const meta = this.timelines.get(id);
+    const transport = this.transports.get(id);
+    if (!meta || !transport) return;
+    const held: ReleasedTimeline = { meta, transport, scrub: this.scrubs.get(id) };
+    this.released.set(id, held);
+    queueMicrotask(() => {
+      if (this.released.get(id) === held) this.released.delete(id);
+    });
+  }
+
+  /** Puts back what `release` kept for `id`, or for the id its state was adopted from. */
+  private restoreReleased(id: string, adoptFrom: string | undefined): boolean {
+    const from = this.released.has(id) ? id : adoptFrom;
+    const held = from === undefined ? undefined : this.released.get(from);
+    if (from === undefined || !held) return false;
+    this.released.delete(from);
+    this.timelines.set(id, { ...held.meta, id });
+    this.transports.set(id, held.transport);
+    if (held.scrub) {
+      held.scrub.id = id;
+      this.scrubs.set(id, held.scrub);
+    }
+    return true;
   }
 
   play(id: string): void {
@@ -183,7 +239,7 @@ class TimelineStoreClass {
     let scrub = this.scrubs.get(id);
     if (!scrub) {
       const transport = this.transports.get(id);
-      scrub = { holds: 0, resume: Boolean(transport?.playing) };
+      scrub = { id, holds: 0, resume: Boolean(transport?.playing) };
       if (transport?.playing) {
         this.transports.set(id, { ...transport, playing: false });
         this.notify(id);
@@ -196,9 +252,9 @@ class TimelineStoreClass {
     return () => {
       if (ended) return;
       ended = true;
-      if (--held.holds > 0 || this.scrubs.get(id) !== held) return;
-      this.scrubs.delete(id);
-      if (held.resume) this.play(id);
+      if (--held.holds > 0 || this.scrubs.get(held.id) !== held) return;
+      this.scrubs.delete(held.id);
+      if (held.resume) this.play(held.id);
     };
   }
 
@@ -247,7 +303,8 @@ class TimelineStoreClass {
     };
   }
 
-  private applyMeta(meta: TimelineMeta, autoplay: boolean): void {
+  /** `returning` is a timeline taking back the playback `release` kept: its subscribers hear of it whatever the meta. */
+  private applyMeta(meta: TimelineMeta, autoplay: boolean, returning = false): void {
     const duration = Number.isFinite(meta.duration) ? Math.max(0, meta.duration) : 0;
     const loopStart = Number.isFinite(meta.loopStart)
       ? Math.min(duration, Math.max(0, meta.loopStart))
@@ -256,6 +313,7 @@ class TimelineStoreClass {
     const previous = this.timelines.get(meta.id);
     const existing = this.transports.get(meta.id);
     if (
+      !returning &&
       previous && existing &&
       previous.name === meta.name &&
       previous.duration === duration &&
@@ -273,12 +331,14 @@ class TimelineStoreClass {
       // read wraps × span + time, and that must not jump because a bar was edited.
       const previousSpan = previous ? loopSpan(previous.duration, previous.loopStart) : 0;
       const span = loopSpan(duration, loopStart);
+      const playing = duration > 0 && existing.playing;
       this.transports.set(meta.id, {
         time: Math.min(existing.time, duration),
-        playing: duration > 0 && existing.playing,
+        playing,
         duration,
         wraps: span > 0 && previousSpan > 0 ? (existing.wraps * previousSpan) / span : existing.wraps,
       });
+      if (returning && playing) this.ensureLoop();
     } else {
       const playing = duration > 0 && autoplay;
       this.transports.set(meta.id, { time: 0, playing, duration, wraps: 0 });

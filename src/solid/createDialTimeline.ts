@@ -1,13 +1,6 @@
 import { createEffect, createMemo, createSignal, createUniqueId, onCleanup, untrack, type Accessor } from 'solid-js';
-import { isServer } from 'solid-js/web';
-import { DialStore } from '../store/DialStore';
-import { TimelineStore } from '../store/TimelineStore';
 import {
-  buildTimelineMeta,
-  buildTimelineValues,
-  computeStaticTimeline,
-  parseTimelineConfig,
-  resolveTimelineLoop,
+  createTimelineBinding,
   type DialTimelineOptions,
   type DialTimelineValues,
   type TimelineConfig,
@@ -21,78 +14,48 @@ export function createDialTimeline<T extends TimelineConfig>(
   options?: CreateDialTimelineOptions
 ): Accessor<DialTimelineValues<T>> {
   const instanceId = createUniqueId();
-  const hasStableId = options?.id !== undefined;
-  // Not derived from the name: renaming a timeline must not discard its tuned values.
-  const panelId = options?.id ?? `dialkit-${instanceId}`;
-  const serializedConfig = createMemo(() => JSON.stringify(config));
-  const parsed = createMemo(() => {
-    serializedConfig();
-    return untrack(() => parseTimelineConfig(config));
+  const currentName = () => (typeof name === 'function' ? name() : name);
+  // Read when staged, so options held in a store or changed in place are current.
+  const currentOptions = () => ({ persist: options?.persist, autoplay: options?.autoplay, loop: options?.loop });
+  const binding = createTimelineBinding<T>({
+    // Not derived from the name: renaming a timeline must not discard its tuned values.
+    id: options?.id ?? `dialkit-${instanceId}`,
+    retainOnUnmount: options?.id !== undefined,
+    adoptByName: true,
+    // 2.1's generated id, so data it saved for a timeline without an id still loads.
+    legacyId: (current) => `${current}-${instanceId}`,
+    name: untrack(currentName),
+    config,
+    options: untrack(currentOptions),
   });
-  const [flatValues, setFlatValues] = createSignal(DialStore.getValues(panelId));
-  const [transport, setTransport] = createSignal(TimelineStore.getTransport(panelId));
-  const staticTimeline = createMemo(() => computeStaticTimeline(parsed(), flatValues()));
-  const timelineDuration = createMemo(() => staticTimeline().duration);
-  const loopStart = () => resolveTimelineLoop(options?.loop).start;
 
-  const play = () => TimelineStore.play(panelId);
-  const pause = () => TimelineStore.pause(panelId);
-  const replay = () => TimelineStore.replay(panelId);
-  const seek = (time: number) => TimelineStore.seek(panelId, time);
+  // Staging is a memo, so values follow a reactive name, config or option in the
+  // same pass, before the effect below tells the stores. The binding reads the
+  // config and the options in full, which is what tracks a store edited in place.
+  const staged = createMemo(() => {
+    binding.stage({ name: currentName(), config, options: currentOptions() }, { force: true });
+    return {};
+  }, undefined, { equals: false });
 
-  if (!isServer) {
-    onCleanup(DialStore.subscribe(panelId, () => {
-      setFlatValues(DialStore.getValues(panelId));
-    }));
-    onCleanup(TimelineStore.subscribe(panelId, () => {
-      setTransport(TimelineStore.getTransport(panelId));
-    }));
-  }
+  // Written by the stores: a transport tick, a value edit, a registration.
+  const [changes, changed] = createSignal(undefined, { equals: false });
+  onCleanup(binding.subscribe(() => changed()));
 
-  // One effect, in the order React's effects run: the panel first, then the
-  // transport, whose duration depends on the values the panel just reconciled.
+  // Connecting and updating share one effect, so the first run registers
+  // whatever the config is by then and nothing can update before it.
   // Registering once and updating after keeps the playhead through every change.
-  let registered = false;
-  let panelSignature: string | undefined;
   createEffect(() => {
-    const currentName = typeof name === 'function' ? name() : name;
-    const currentParsed = parsed();
-    const persist = options?.persist;
-    const loop = options?.loop;
-    const nextSignature = JSON.stringify([currentName, serializedConfig(), persist]);
-    const firstRun = !registered;
-    registered = true;
-
-    if (nextSignature !== panelSignature) {
-      panelSignature = nextSignature;
-      // legacyId is 2.1's generated id, so data it saved for a timeline without an id still loads.
-      const panelOptions = { retainOnUnmount: hasStableId, adoptByName: true, legacyId: `${currentName}-${instanceId}`, persist, kind: 'timeline' as const };
-      untrack(() => {
-        if (firstRun) DialStore.registerPanel(panelId, currentName, currentParsed.dialConfig, undefined, panelOptions);
-        else DialStore.updatePanel(panelId, currentName, currentParsed.dialConfig, undefined, panelOptions);
-      });
-    }
-
-    const meta = buildTimelineMeta(panelId, currentName, timelineDuration(), currentParsed, loop);
+    staged();
     untrack(() => {
-      if (firstRun) TimelineStore.register(meta, { autoplay: options?.autoplay ?? true });
-      else TimelineStore.update(meta);
+      if (binding.connected) binding.update();
+      else binding.connect();
     });
   });
-  onCleanup(() => {
-    if (!registered) return;
-    TimelineStore.unregister(panelId);
-    DialStore.unregisterPanel(panelId);
-  });
+  onCleanup(() => binding.disconnect());
 
   return createMemo(() => {
-    const currentStatic = staticTimeline();
-    return buildTimelineValues<T>(
-      currentStatic.clips,
-      transport(),
-      currentStatic.duration,
-      loopStart(),
-      { play, pause, replay, seek }
-    );
+    staged();
+    changes();
+    return untrack(binding.getValues);
   });
 }
