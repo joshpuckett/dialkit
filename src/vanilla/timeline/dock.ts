@@ -8,6 +8,7 @@ import { startPointerGesture, type StopGesture } from '../../pointer-gesture';
 import { clampDockHeight, resizeDockFromKey } from '../../timeline/adapter';
 import { element } from '../dom';
 import type { DialTheme } from '../DialRoot';
+import { keepDockClearOfPanels } from './clearance';
 import { DEFAULT_DOCK_MAX_HEIGHT } from './model';
 import { mountTimelineSection, type TimelineSection, type TimelineSectionHost } from './section';
 
@@ -145,6 +146,7 @@ export function createDialTimelineRoot(initial: DialTimelineOptions = {}): DialT
       renderVisibility();
     }
 
+    const stopClearance = keepDockClearOfPanels(root);
     const stopController = TimelineUiStore.registerController(visibilityId, controller());
     const stopTimelines = TimelineStore.subscribeGlobal(render);
     const stopVisibility = TimelineUiStore.subscribe(renderVisibility);
@@ -171,6 +173,7 @@ export function createDialTimelineRoot(initial: DialTimelineOptions = {}): DialT
         stopTimelines();
         stopVisibility();
         stopMoves();
+        stopClearance();
         leaving.clear();
         sections.forEach((section) => section.destroy());
         sections.clear();

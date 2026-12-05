@@ -4,6 +4,7 @@ import { TimelineUiStore } from '../store/TimelineUiStore';
 import { blockPanelDragClick, clampPanelOffset, getPanelCorner, getPanelDragHandle, getPanelDragOffset, getPanelDragStart, getPanelOriginX, getPanelOriginY, hasPanelDragMoved, type PanelDragOffset } from '../panel-drag';
 import { startPointerGesture, type StopGesture } from '../pointer-gesture';
 import { mountControlRenderer } from './ControlRenderer';
+import { addFloatingPanel, floatingPanelsChanged } from './floating-panels';
 import { mountFolder } from './folder';
 import { mountShortcutListener } from './shortcuts';
 import { mountTimelineToggleButton } from './timeline/toggle';
@@ -129,6 +130,7 @@ export function createDialRoot(initial: DialRootOptions = {}) {
     }
     shell.dataset.originX = getPanelOriginX(activePosition, offset);
     shell.dataset.originY = getPanelOriginY(activePosition, offset);
+    floatingPanelsChanged();
   };
   const applyMode = () => {
     root.dataset.mode = shell.dataset.mode = inline ? 'inline' : 'popover';
@@ -325,6 +327,7 @@ export function createDialRoot(initial: DialRootOptions = {}) {
       syncTimelineToggle(view?.folder?.toolbar);
     }
     settleOpen();
+    floatingPanelsChanged();
   }
 
   const onResize = () => {
@@ -384,6 +387,7 @@ export function createDialRoot(initial: DialRootOptions = {}) {
       }),
       () => window.removeEventListener('resize', onResize),
       () => shortcuts.destroy(),
+      addFloatingPanel(shell, () => mounted && isVisible() && rootOpen()),
     ];
     render();
   }
