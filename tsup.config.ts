@@ -1,17 +1,19 @@
 import { defineConfig } from 'tsup';
-import { solidPlugin } from 'esbuild-plugin-solid';
 import { execFileSync } from 'node:child_process';
+import { solidPlugin } from 'esbuild-plugin-solid';
 
 // The Svelte and Lit entries import a generated copy of the theme, so it must exist first (also under --watch).
 execFileSync(process.execPath, ['scripts/gen-theme-css.js'], { stdio: 'inherit' });
 
-const externalPackageStorePlugin = {
-  name: 'external-package-store',
-  setup(build: { onResolve: (options: { filter: RegExp }, callback: () => { path: string; external: boolean }) => void }) {
-    build.onResolve({ filter: /^(\.\.?\/)+store\/DialStore$/ }, () => ({
-      path: 'dialkit/store',
-      external: true,
-    }));
+// Solid's JSX compiles through its own Babel preset. Only the Solid adapter's files:
+// the React adapter's JSX is esbuild's.
+const solidJsx = {
+  name: 'solid-jsx',
+  setup(build: Parameters<ReturnType<typeof solidPlugin>['setup']>[0]) {
+    return solidPlugin().setup({
+      ...build,
+      onLoad: (_options, callback) => build.onLoad({ filter: /[\\/]src[\\/]solid[\\/].*\.[tj]sx$/ }, callback),
+    });
   },
 };
 
@@ -25,67 +27,66 @@ const nodeHostExternal = {
   },
 };
 
+// Every browser entry. They build together with code splitting, so the store, the
+// timeline runtime and the plain renderer exist once in dist (chunk-*.js) and each
+// entry is only its own glue. `dialkit/store`, `dialkit/timeline` and `dialkit/vanilla`
+// are also what the packaged Svelte components import.
+const esmEntries = {
+  index: 'src/index.ts',
+  'store/index': 'src/store/DialStore.ts',
+  'timeline/index': 'src/timeline/index.ts',
+  'vanilla/index': 'src/vanilla/index.ts',
+  'solid/index': 'src/solid/index.ts',
+  'vue/index': 'src/vue/index.ts',
+  'lit/index': 'src/lit/index.ts',
+};
+// The entries that also ship CommonJS.
+const cjsEntries = {
+  index: esmEntries.index,
+  'store/index': esmEntries['store/index'],
+  'timeline/index': esmEntries['timeline/index'],
+  'vanilla/index': esmEntries['vanilla/index'],
+};
+const frameworkExternals = [
+  'react', 'react-dom', /^react\//, /^react-dom\//,
+  'solid-js', /^solid-js\//,
+  'vue',
+  /^lit(\/|$)/, /^@lit\//, /^lit-html(\/|$)/, /^lit-element(\/|$)/,
+];
+/** Type declarations for one entry, checked with that adapter's own tsconfig. */
+const declarations = (entry: Record<string, string>, tsconfig?: string, compilerOptions?: Record<string, string>, formats: ('esm' | 'cjs')[] = ['esm']) => ({
+  entry,
+  format: formats,
+  dts: compilerOptions ? { only: true, compilerOptions } : { only: true },
+  ...(tsconfig ? { tsconfig } : {}),
+});
+
 export default defineConfig([
-  // Store build. Framework entries bundle their own copy of the store code, and
-  // pageSingleton (store/shared.ts) makes every copy use the same instance.
   {
-    entry: { index: 'src/store/DialStore.ts' },
-    outDir: 'dist/store',
-    format: ['esm', 'cjs'],
-    dts: true,
-    splitting: false,
-    sourcemap: true,
-  },
-  // Framework-neutral timeline runtime. Svelte consumes this as a package
-  // subpath because svelte-package preserves imports instead of bundling it.
-  {
-    entry: { index: 'src/timeline/index.ts' },
-    outDir: 'dist/timeline',
-    format: ['esm', 'cjs'],
-    dts: true,
-    splitting: false,
-    sourcemap: true,
-    esbuildPlugins: [externalPackageStorePlugin],
-  },
-  // Shared modules referenced by the packaged Svelte components.
-  {
-    entry: {
-      icons: 'src/icons.ts',
-      'copy-instruction': 'src/copy-instruction.ts',
-      'dropdown-position': 'src/dropdown-position.ts',
-      'panel-drag': 'src/panel-drag.ts',
-      'panel-size': 'src/panel-size.ts',
-      'color-control': 'src/color-control.ts',
-      'image-control': 'src/image-control.ts',
-      'dial-pad-control': 'src/dial-pad-control.ts',
-      'dial-pad': 'src/dial-pad.ts',
-      'easing-control': 'src/easing-control.ts',
-      'easing-geometry': 'src/easing-geometry.ts',
-      'control-keyboard': 'src/control-keyboard.ts',
-      'dropdown-keyboard': 'src/dropdown-keyboard.ts',
-      'text-autosize': 'src/text-autosize.ts',
-      'shortcut-utils': 'src/shortcut-utils.ts',
-      'pointer-gesture': 'src/pointer-gesture.ts',
-      'version-gallery': 'src/version-gallery.ts',
-      'dom-root': 'src/dom-root.ts',
-      'truncated-title': 'src/truncated-title.ts',
-      'source-actions': 'src/source-actions.ts',
-    },
+    entry: esmEntries,
     format: ['esm'],
-    dts: true,
-    splitting: false,
+    splitting: true,
     sourcemap: true,
-    esbuildPlugins: [externalPackageStorePlugin],
+    external: frameworkExternals,
+    esbuildPlugins: [solidJsx],
+    // Runs after the chunks are written: stylesheets, and the React entry's "use client".
+    onSuccess: 'node scripts/copy-styles.mjs && node scripts/mark-client-entry.mjs',
   },
-  // Dependency-free DOM adapter, including a single script for plain HTML.
   {
-    entry: { index: 'src/vanilla/index.ts' },
-    outDir: 'dist/vanilla',
-    format: ['esm', 'cjs'],
-    dts: true,
-    splitting: false,
+    entry: cjsEntries,
+    format: ['cjs'],
+    splitting: true,
+    // Split CommonJS is compiled as modules first, so `import.meta` must be gone before then.
+    define: { 'import.meta': '{}' },
     sourcemap: true,
+    external: frameworkExternals,
+    onSuccess: 'node scripts/mark-client-entry.mjs',
   },
+  declarations({ index: esmEntries.index, 'store/index': esmEntries['store/index'], 'timeline/index': esmEntries['timeline/index'], 'vanilla/index': esmEntries['vanilla/index'] }, undefined, undefined, ['esm', 'cjs']),
+  declarations({ 'solid/index': esmEntries['solid/index'] }, 'tsconfig.solid.json', { jsx: 'preserve', jsxImportSource: 'solid-js' }),
+  declarations({ 'vue/index': esmEntries['vue/index'] }, 'tsconfig.vue.json'),
+  declarations({ 'lit/index': esmEntries['lit/index'] }, 'tsconfig.lit.json'),
+  // Dependency-free single script for plain HTML.
   {
     entry: { browser: 'src/vanilla/index.ts' },
     outDir: 'dist/vanilla',
@@ -94,49 +95,6 @@ export default defineConfig([
     define: { 'import.meta': '{}' },
     splitting: false,
     sourcemap: true,
-  },
-  // React build
-  {
-    entry: ['src/index.ts'],
-    format: ['esm', 'cjs'],
-    dts: true,
-    splitting: false,
-    sourcemap: true,
-    external: ['react', 'react-dom'],
-    esbuildOptions(options) {
-      options.banner = {
-        js: '"use client";',
-      };
-    },
-    onSuccess: 'node scripts/copy-styles.mjs',
-  },
-  // Solid build
-  {
-    entry: { index: 'src/solid/index.ts' },
-    outDir: 'dist/solid',
-    format: ['esm'],
-    dts: {
-      compilerOptions: {
-        jsx: 'preserve',
-        jsxImportSource: 'solid-js',
-      },
-    },
-    splitting: false,
-    sourcemap: true,
-    external: ['solid-js', 'solid-js/web', 'solid-js/store'],
-    tsconfig: 'tsconfig.solid.json',
-    esbuildPlugins: [solidPlugin()],
-  },
-  // Vue build
-  {
-    entry: { index: 'src/vue/index.ts' },
-    outDir: 'dist/vue',
-    format: ['esm'],
-    dts: true,
-    splitting: false,
-    sourcemap: true,
-    external: ['vue'],
-    tsconfig: 'tsconfig.vue.json',
   },
   // Save changes, Node side. dist/host holds the source rewriter (with the parser bundled, so users
   // install nothing more), the shared host rules and the standalone writer, once. The entries users
@@ -181,16 +139,5 @@ export default defineConfig([
     tsconfig: 'tsconfig.vite.json',
     banner: { js: '#!/usr/bin/env node' },
     esbuildPlugins: [nodeHostExternal],
-  },
-  // Lit build: ESM only, Lit itself stays external.
-  {
-    entry: { index: 'src/lit/index.ts' },
-    outDir: 'dist/lit',
-    format: ['esm'],
-    dts: true,
-    splitting: false,
-    sourcemap: true,
-    external: [/^lit(\/|$)/, /^@lit\//, /^lit-html(\/|$)/, /^lit-element(\/|$)/],
-    tsconfig: 'tsconfig.lit.json',
   },
 ]);

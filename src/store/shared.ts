@@ -5,7 +5,7 @@
  */
 export function pageSingleton<T>(name: string, create: () => T): T {
   const registry = globalThis as unknown as Record<symbol, T | undefined>;
-  const key = Symbol.for(`dialkit.v2.${name}`);
+  const key = Symbol.for(`dialkit.v3.${name}`);
   return (registry[key] ??= create());
 }
 

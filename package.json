@@ -4,7 +4,8 @@
   "description": "Live controls for tuning interfaces in React, Solid, Svelte, Vue, Lit, and plain JavaScript",
   "type": "module",
   "sideEffects": [
-    "./dist/lit/index.js"
+    "./dist/lit/index.js",
+    "**/*.css"
   ],
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
