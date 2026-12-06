@@ -8,8 +8,8 @@ export { mountControlRenderer, mountControlRenderer as ControlRenderer } from '.
 export type { ControlRendererProps } from './ControlRenderer';
 export { mountSlider, mountSlider as Slider, mountToggle, mountToggle as Toggle, mountTextControl, mountTextControl as TextControl, mountFolder, mountFolder as Folder, mountButtonGroup, mountButtonGroup as ButtonGroup, mountSegmentedControl, mountSegmentedControl as SegmentedControl } from './controls';
 export type { SliderProps, ToggleProps, TextControlProps, FolderProps, ButtonGroupProps, SegmentedControlProps } from './controls';
-export { mountSelectControl, mountSelectControl as SelectControl, mountPresetManager, mountPresetManager as PresetManager, mountShortcutsMenu, mountShortcutsMenu as ShortcutsMenu } from './menus';
-export type { SelectControlProps, SelectOption, PresetManagerProps, ShortcutsMenuProps } from './menus';
+export { mountSelectControl, mountSelectControl as SelectControl, mountPresetManager, mountPresetManager as PresetManager } from './menus';
+export type { SelectControlProps, SelectOption, PresetManagerProps } from './menus';
 export { mountVersionGallery, mountVersionGallery as VersionGallery } from '../versions/gallery';
 export type { VersionGalleryProps, DialVersions } from '../versions/gallery';
 export { mountSpringControl, mountSpringControl as SpringControl, mountTransitionControl, mountTransitionControl as TransitionControl, mountSpringVisualization, mountSpringVisualization as SpringVisualization } from './transitions';

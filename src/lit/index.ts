@@ -16,7 +16,7 @@ export { mountControlRenderer } from '../vanilla/ControlRenderer';
 export type { ControlRendererProps } from '../vanilla/ControlRenderer';
 export { mountSlider, mountToggle, mountTextControl, mountFolder, mountButtonGroup, mountSegmentedControl } from '../vanilla/controls';
 export type { SliderProps, ToggleProps, TextControlProps, FolderProps, ButtonGroupProps, SegmentedControlProps } from '../vanilla/controls';
-export { mountSelectControl, mountPresetManager, mountShortcutsMenu } from '../vanilla/menus';
+export { mountSelectControl, mountPresetManager } from '../vanilla/menus';
 export type { SelectControlProps, PresetManagerProps } from '../vanilla/menus';
 export { mountVersionGallery } from '../versions/gallery';
 export type { VersionGalleryProps } from '../versions/gallery';

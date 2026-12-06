@@ -6,9 +6,10 @@ import { svg } from './vanilla/dom';
 
 export type SaveIconState = 'idle' | 'saving' | 'saved';
 
-// Geometry: viewBox 24, stroke 2, round caps (the library's icon grid).
-const PAGE = 'M19 9V18C19 19.6569 17.6569 21 16 21H8C6.34315 21 5 19.6569 5 18V6C5 4.34315 6.34315 3 8 3H13L19 9Z';
-const FOLD = 'M13 3V7C13 8.10457 13.8954 9 15 9H19';
+// Geometry: viewBox 24, stroke 1.875 (1.25 at 16px, like every other icon), round caps.
+// The page is 15 by 18 from (4.5, 3), so at 16px it is 10 by 12 on whole pixels, with a 6 by 6 fold.
+const PAGE = 'M19.5 9V16.5C19.5 20.1569 18.6569 21 15 21H9C5.3431 21 4.5 20.1569 4.5 16.5V7.5C4.5 3.8431 5.3431 3 9 3H13.5L19.5 9Z';
+const FOLD = 'M13.5 3V6C13.5 8.4379 14.0621 9 16.5 9H19.5';
 /** One mark, drawn as the check (vertex 11,17). The CSS poses it as the arrow and as the two lines. */
 const MARK = {
   stem: 'M11 17V11.5',
@@ -22,7 +23,7 @@ export function createSaveIcon(className: string, state: SaveIconState): SVGSVGE
     viewBox: '0 0 24 24',
     fill: 'none',
     stroke: 'currentColor',
-    'stroke-width': 2,
+    'stroke-width': 1.875,
     'stroke-linecap': 'round',
     'stroke-linejoin': 'round',
     'aria-hidden': 'true',

@@ -75,7 +75,7 @@ export function adjacentTabStop(trigger: HTMLElement, backwards = false): HTMLEl
   const stops = candidates.filter(el => el === trigger || (
     el.tabIndex >= 0 && !el.matches(':disabled') && el.getClientRects().length > 0 &&
     getComputedStyle(el).visibility !== 'hidden' &&
-    !el.closest('[inert], [aria-hidden="true"], .dialkit-select-dropdown, .dialkit-preset-dropdown, .dialkit-shortcuts-dropdown, .dialkit-color-popover')
+    !el.closest('[inert], [aria-hidden="true"], .dialkit-select-dropdown, .dialkit-preset-dropdown, .dialkit-color-popover')
   ));
   const index = stops.indexOf(trigger);
   return index < 0 ? undefined : stops[index + (backwards ? -1 : 1)];

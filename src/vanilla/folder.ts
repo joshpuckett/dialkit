@@ -2,7 +2,7 @@ import { activateOnKey } from '../control-keyboard';
 import { createPanelSectionTransition, observePanelHeader } from '../panel-size';
 import { COLLAPSED_PANEL_SIZE, PANEL_WIDTH } from '../panel-drag';
 import { startPointerGesture, type StopGesture } from '../pointer-gesture';
-import { ICON_CLOSE, ICON_CHEVRON, ICON_PANEL } from '../icons';
+import { ICON_CLOSE, ICON_CHEVRON, ICON_PANEL, ICON_STROKE, ICON_VIEWBOX } from '../icons';
 import { element, icon, placeNode, svg } from './dom';
 import { createSpringValue } from './animation';
 import { springFromRest } from './springs';
@@ -65,9 +65,7 @@ export function mountFolder(host: HTMLElement, initial: FolderProps, adopt: Fold
     top.setAttribute('role', 'button');
     top.tabIndex = 0;
   }
-  const glyph = isRoot ? svg('svg', { class: 'dialkit-panel-icon', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' }) : icon(ICON_CHEVRON, 'dialkit-folder-icon');
-  if (!isRoot)
-    glyph.setAttribute('stroke-width', '2.5');
+  const glyph = isRoot ? svg('svg', { class: 'dialkit-glyph dialkit-panel-icon', viewBox: ICON_VIEWBOX, fill: 'none', 'aria-hidden': 'true' }) : icon(ICON_CHEVRON, 'dialkit-folder-icon');
   if (!inline)
     top.append(glyph);
   const toolbar = element('div', isRoot ? 'dialkit-panel-toolbar' : 'dialkit-panel-section-toolbar');
@@ -133,12 +131,11 @@ export function mountFolder(host: HTMLElement, initial: FolderProps, adopt: Fold
   }, PRESS_SPRING, 0.001);
 
   const drawPanelIcon = () => {
-    glyph.setAttribute('viewBox', open ? '0 0 24 24' : '0 0 16 16');
     if (open)
-      glyph.replaceChildren(svg('path', { d: ICON_CLOSE, stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round' }));
+      glyph.replaceChildren(svg('path', { d: ICON_CLOSE, stroke: 'currentColor', 'stroke-width': ICON_STROKE, 'stroke-linecap': 'round' }));
     else
       glyph.replaceChildren(
-        svg('path', { d: ICON_PANEL.path, fill: 'currentColor', opacity: 0.5 }),
+        svg('path', { d: ICON_PANEL.path, fill: 'currentColor' }),
         ...ICON_PANEL.circles.map(circle => svg('circle', { ...circle, fill: 'currentColor', stroke: 'currentColor', 'stroke-width': 1.25 })),
       );
   };

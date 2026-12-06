@@ -12,7 +12,6 @@ import {
   mountImageControl,
   mountPresetManager,
   mountSelectControl,
-  mountShortcutsMenu,
   mountSlider,
   mountSpringControl,
   mountSpringVisualization,
@@ -28,7 +27,6 @@ import {
   type ImageControlProps,
   type PresetManagerProps,
   type SelectControlProps,
-  type ShortcutsMenuProps,
   type SliderProps,
   type SpringControlProps as PlainSpringControlProps,
   type SpringVisualizationProps,
@@ -156,10 +154,6 @@ export function PresetManager(props: PresetManagerProps): JSX.Element {
 
 export function VersionGallery(props: VersionGalleryProps): JSX.Element {
   return island(mountVersionGallery, props);
-}
-
-export function ShortcutsMenu(props: ShortcutsMenuProps): JSX.Element {
-  return island(mountShortcutsMenu, props);
 }
 
 export function ControlRenderer(props: ControlRendererProps): JSX.Element {

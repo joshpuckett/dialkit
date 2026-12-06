@@ -26,14 +26,14 @@ import { getPopupContainer } from '../../dom-root';
 import { clipAnchorRect, returnFocusToClip } from '../../dropdown-position';
 import { startPointerGesture, type StopGesture } from '../../pointer-gesture';
 import { seekFromKey, startScrubGesture, wheelTimeline } from '../../timeline/adapter';
-import { ICON_CHEVRON, ICON_PAUSE, ICON_PLAY, ICON_REPLAY } from '../../icons';
+import { ICON_CHEVRON, ICON_REPLAY } from '../../icons';
 import { mountSourceActions } from '../../source-actions';
 import type { ControlRendererProps } from '../ControlRenderer';
 import { mountPresetManager } from '../menus';
 import { element, icon } from '../dom';
 import type { DialTheme } from '../DialRoot';
 import { mountClipBar, type ClipBar, type ClipBarHost } from './clip';
-import { createIconSwap, filledIcon, pressable } from './motion';
+import { createPlayPauseMorph, pressable } from './motion';
 import { mountClipPopover, type ClipPopover } from './popover';
 import {
   DRAG_THRESHOLD_PX,
@@ -84,9 +84,10 @@ function setFlag(node: HTMLElement, name: string, on: boolean) {
   else delete node.dataset[name];
 }
 
-function chevron() {
+/** The house chevron. The group toggle draws it at 10px, so it passes a heavier stroke to still land near 1px. */
+function chevron(strokeWidth?: number) {
   const node = icon(ICON_CHEVRON);
-  node.setAttribute('stroke-width', '2.5');
+  if (strokeWidth) node.setAttribute('stroke-width', String(strokeWidth));
   return node;
 }
 
@@ -170,13 +171,18 @@ export function mountTimelineSection(dock: HTMLElement, initial: TimelineMeta, d
   let playing = TimelineStore.getTransport(id).playing;
   let time = TimelineStore.getTransport(id).time;
   const play = element('button', 'dialkit-toolbar-add');
-  const playIcon = createIconSwap(play, { play: ICON_PLAY, pause: ICON_PAUSE }, playing ? 'pause' : 'play');
+  const playIcon = createPlayPauseMorph(play, playing ? 'pause' : 'play');
   play.addEventListener('click', () => (playing ? TimelineStore.pause(id) : TimelineStore.play(id)));
   const replay = element('button', 'dialkit-toolbar-add');
   replay.title = 'Replay';
   replay.setAttribute('aria-label', 'Replay');
-  replay.append(filledIcon(ICON_REPLAY));
+  const replayIcon = icon(ICON_REPLAY, 'dialkit-replay-icon');
+  replay.append(replayIcon);
+  // Each replay turns the loop once more, backwards, the way the arrow points.
+  let replaySpins = 0;
   replay.addEventListener('click', () => {
+    replaySpins++;
+    replayIcon.style.transform = `rotate(${-360 * replaySpins}deg)`;
     setView(zoom, 0);
     TimelineStore.replay(id);
   });
@@ -478,7 +484,7 @@ export function mountTimelineSection(dock: HTMLElement, initial: TimelineMeta, d
         if (next.disclosure) {
           if (!toggle) {
             toggle = element('button', 'dialkit-timeline-group-toggle');
-            toggle.append(chevron());
+            toggle.append(chevron(1.667));
             toggle.addEventListener('click', (event) => {
               event.stopPropagation();
               if (model?.group) toggleGroup(model.group);

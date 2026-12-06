@@ -1,7 +1,8 @@
 // The dock's two small motions, built on the animation runtime: buttons that
-// give under a press, and the play/pause icon swap.
+// give under a press, and the play/pause morph.
 
 import { createSpringValue, prefersReducedMotion, type SpringOptions } from '../animation';
+import { ICON_PAUSE_SHAPES, ICON_PLAY_SHAPES, ICON_PLAY_STROKE, ICON_VIEWBOX } from '../../icons';
 import { svg } from '../dom';
 
 const PRESS_SCALE = 0.9;
@@ -55,96 +56,39 @@ export function pressable(node: HTMLElement, scale = PRESS_SCALE, spring: Spring
   };
 }
 
-/** A toolbar glyph: solid paths in the label colour. */
-export function filledIcon(paths: string | readonly string[]): SVGSVGElement {
-  const node = svg('svg', { viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': 'true' });
-  for (const d of typeof paths === 'string' ? [paths] : paths) node.append(svg('path', { d, fill: 'currentColor' }));
-  return node;
-}
+const MORPH_SPRING: SpringOptions = { visualDuration: 0.3, bounce: 0.15 };
 
-const SWAP_HIDDEN: Keyframe = { opacity: 0, transform: 'scale(0.8)' };
-const SWAP_SHOWN: Keyframe = { opacity: 1, transform: 'scale(1)' };
-const SWAP_TIMING: KeyframeAnimationOptions = { duration: 80, easing: 'cubic-bezier(0, 0, 0.58, 1)' };
-
-export interface IconSwap<K extends string> {
-  set(key: K): void;
+export interface PlayPauseMorph {
+  set(key: 'play' | 'pause'): void;
   destroy(): void;
 }
 
 /**
- * One icon at a time in a fixed 16px slot. Changing it shrinks and fades the old
- * one out (80ms), then brings the new one in the same way. Changing back
- * mid-swap turns the icon on screen around from wherever it had got to.
+ * The play/pause glyph: two filled shapes that morph point for point between the
+ * triangle and the two bars on a spring, turning around mid-way if asked to.
  */
-export function createIconSwap<K extends string>(host: HTMLElement, icons: Record<K, string | readonly string[]>, initial: K): IconSwap<K> {
-  const slot = document.createElement('span');
-  Object.assign(slot.style, { position: 'relative', width: '16px', height: '16px' });
-  host.append(slot);
-  const render = (key: K) => {
-    const node = filledIcon(icons[key]);
-    Object.assign(node.style, { position: 'absolute', inset: '0', width: '16px', height: '16px', color: 'var(--dial-text-label)' });
-    slot.replaceChildren(node);
-    return node;
-  };
-  let shown = initial;
-  let wanted = initial;
-  let node = render(initial);
-  let running: Animation | undefined;
-  let leaving = false;
-  let destroyed = false;
-
-  const animate = (to: Keyframe, done: (animation: Animation) => void) => {
-    // Mid-flight, start from where the icon is; at rest, from the other end.
-    const style = running ? getComputedStyle(node) : null;
-    const from = style ? { opacity: style.opacity, transform: style.transform } : to === SWAP_HIDDEN ? SWAP_SHOWN : SWAP_HIDDEN;
-    running?.cancel();
-    const animation = node.animate([from, to], { ...SWAP_TIMING, fill: 'forwards' });
-    running = animation;
-    animation.finished.then(() => {
-      if (running !== animation || destroyed) return;
-      running = undefined;
-      done(animation);
-    }, () => {});
-  };
-  const enter = () => {
-    leaving = false;
-    // Landed: the icon's own style is the shown state, so the animation can go.
-    animate(SWAP_SHOWN, (animation) => animation.cancel());
-  };
-  const leave = () => {
-    leaving = true;
-    animate(SWAP_HIDDEN, () => {
-      shown = wanted;
-      node = render(shown);
-      enter();
-    });
-  };
-
+export function createPlayPauseMorph(host: HTMLElement, initial: 'play' | 'pause'): PlayPauseMorph {
+  const node = svg('svg', { class: 'dialkit-glyph', viewBox: ICON_VIEWBOX, fill: 'currentColor', stroke: 'currentColor', 'stroke-width': ICON_PLAY_STROKE, 'stroke-linejoin': 'round', 'aria-hidden': 'true' });
+  const paths = ICON_PLAY_SHAPES.map(() => svg('path'));
+  node.append(...paths);
+  host.append(node);
+  // 0 is pause, 1 is play; a spring's overshoot carries the points a little past either.
+  const draw = (t: number) => paths.forEach((path, i) => {
+    const d = ICON_PAUSE_SHAPES[i].map(([x, y], j) => {
+      const [px, py] = ICON_PLAY_SHAPES[i][j];
+      return `${j ? 'L' : 'M'}${+(x + (px - x) * t).toFixed(3)} ${+(y + (py - y) * t).toFixed(3)}`;
+    }).join('') + 'Z';
+    path.setAttribute('d', d);
+  });
+  const value = createSpringValue(initial === 'play' ? 1 : 0, draw, MORPH_SPRING, 0.001);
+  draw(value.get());
   return {
     set(key) {
-      if (destroyed || key === wanted) return;
-      wanted = key;
-      if (typeof node.animate !== 'function' || prefersReducedMotion()) {
-        running?.cancel();
-        running = undefined;
-        leaving = false;
-        shown = key;
-        node = render(key);
-        return;
-      }
-      // Already leaving: the swap picks up the latest icon when it lands, unless
-      // that is the one on its way out, which comes back instead.
-      if (leaving) {
-        if (wanted === shown) enter();
-        return;
-      }
-      leave();
+      value.set(key === 'play' ? 1 : 0);
     },
     destroy() {
-      destroyed = true;
-      running?.cancel();
-      running = undefined;
-      slot.remove();
+      value.stop();
+      node.remove();
     },
   };
 }

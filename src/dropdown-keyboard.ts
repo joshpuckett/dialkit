@@ -2,15 +2,13 @@ import { getDialKitPortalRoot, getDropdownPosition, observeDropdownPosition } fr
 import { adjacentTabStop, optionKeyIndex } from './control-keyboard';
 import { getActiveElement, onFocusOutside } from './dom-root';
 
-export type DropdownKind = 'select' | 'presets' | 'help';
+export type DropdownKind = 'select' | 'presets';
 
 let dropdownId = 0;
 
 const ITEMS: Record<DropdownKind, string> = {
   select: '.dialkit-select-option',
   presets: '.dialkit-preset-name, .dialkit-preset-delete, .dialkit-preset-create',
-  // A help popup has nothing to choose: it takes focus itself.
-  help: '.dialkit-preset-name, .dialkit-preset-delete, .dialkit-preset-create',
 };
 
 /**
@@ -23,7 +21,7 @@ export function connectDropdownKeyboard(trigger: HTMLElement, popup: HTMLElement
   popup.inert = false;
   popup.removeAttribute('aria-hidden');
   popup.id ||= `dialkit-dropdown-${++dropdownId}`;
-  popup.setAttribute('role', kind === 'select' ? 'listbox' : kind === 'presets' ? 'menu' : 'dialog');
+  popup.setAttribute('role', kind === 'select' ? 'listbox' : 'menu');
   popup.setAttribute('aria-label', trigger.getAttribute('aria-label') || trigger.querySelector('.dialkit-select-label')?.textContent?.trim() || trigger.getAttribute('title') || trigger.textContent?.trim() || 'Options');
   popup.tabIndex = -1;
   trigger.setAttribute('aria-controls', popup.id);
@@ -127,8 +125,8 @@ export function connectDropdownKeyboard(trigger: HTMLElement, popup: HTMLElement
 
 /**
  * For the framework adapters, which render the popup a frame after opening and
- * portal preset and help popups to the page: waits for the popup, then gives
- * those two the owner's theme and a position. The plain renderer places its own
+ * portal the preset popup to the page: waits for the popup, then gives the
+ * preset popup the owner's theme and a position. The plain renderer places its own
  * popups and uses `connectDropdownKeyboard` directly.
  */
 export function observeDropdownKeyboard(trigger: HTMLElement, getPopup: () => HTMLElement | null | undefined, close: () => void, kind: DropdownKind = 'select'): () => void {
@@ -151,7 +149,7 @@ export function observeDropdownKeyboard(trigger: HTMLElement, getPopup: () => HT
         }
       }
       const position = () => {
-        const pos = getDropdownPosition(trigger, root ?? document.body, { fixed: true, dropdownHeight: popup.scrollHeight + 2, width: kind === 'help' ? 280 : trigger.getBoundingClientRect().width });
+        const pos = getDropdownPosition(trigger, root ?? document.body, { fixed: true, dropdownHeight: popup.scrollHeight + 2, width: trigger.getBoundingClientRect().width });
         Object.assign(popup.style, { position: 'fixed', top: `${pos.top}px`, left: `${pos.left}px`, right: 'auto', width: `${pos.width}px`, minWidth: '0', maxHeight: `${pos.maxHeight}px` });
       };
       stopPosition = observeDropdownPosition(trigger, position, () => popup);

@@ -4,8 +4,8 @@
 
 import { DialStore } from '../store/DialStore';
 import { subscribeSourceWriter } from '../source-writer';
-import { ICON_CLOSE, ICON_GRID, ICON_PLUS } from '../icons';
-import { element, icon, svg, type Mounted } from '../vanilla/dom';
+import { ICON_CLOSE, ICON_PLUS } from '../icons';
+import { element, icon, svg, versionsIcon, type Mounted } from '../vanilla/dom';
 import { ArrivalStore, saveVersionWithAppshot } from './appshot';
 import { deleteVersion, listVersions, openVersionsOverview, renameVersion, selectVersion, watchVersionThumbnails } from './controller';
 import type { VersionGridHandle } from './grid';
@@ -45,12 +45,10 @@ export function mountVersionGallery(host: HTMLElement, initial: VersionGalleryPr
   const actions = element('div', 'dialkit-versions-actions');
   const save = element('button', 'dialkit-versions-button');
   save.dataset.primary = 'true';
-  save.append(icon(ICON_PLUS, '', '0 0 24 24'), 'New version');
+  save.append(icon(ICON_PLUS), 'New version');
   const toggle = element('button', 'dialkit-versions-button');
   toggle.dataset.icon = 'true';
-  const grid = svg('svg', { viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': 'true' });
-  for (const d of ICON_GRID) grid.append(svg('path', { d }));
-  toggle.append(grid);
+  toggle.append(versionsIcon());
   actions.append(save, toggle);
   const strip = element('div', 'dialkit-versions-strip');
   strip.setAttribute('role', 'listbox');

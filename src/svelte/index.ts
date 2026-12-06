@@ -28,7 +28,6 @@ export type { DialPosition, DialMode, DialTheme, DialVersions } from 'dialkit/va
 export { default as ShortcutListener } from './components/ShortcutListener.svelte';
 export { SHORTCUT_CTX } from './components/ShortcutListener.svelte';
 export type { ShortcutContextValue } from './components/ShortcutListener.svelte';
-export { default as ShortcutsMenu } from './components/ShortcutsMenu.svelte';
 
 // Component exports
 export { default as Slider } from './components/Slider.svelte';

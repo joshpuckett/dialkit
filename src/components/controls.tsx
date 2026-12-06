@@ -7,7 +7,6 @@ import {
   mountImageControl,
   mountPresetManager,
   mountSelectControl,
-  mountShortcutsMenu,
   mountSlider,
   mountSpringControl,
   mountSpringVisualization,
@@ -25,7 +24,6 @@ import type {
   ImageControlProps,
   PresetManagerProps,
   SelectControlProps,
-  ShortcutsMenuProps,
   SliderProps,
   SpringControlProps as PlainSpringControlProps,
   SpringVisualizationProps,
@@ -98,10 +96,6 @@ export function PresetManager(props: PresetManagerProps) {
 
 export function VersionGallery(props: VersionGalleryProps) {
   return useIsland(mountVersionGallery, props, 'dialkit-versions-host', true);
-}
-
-export function ShortcutsMenu(props: ShortcutsMenuProps) {
-  return useIsland(mountShortcutsMenu, props, 'dialkit-shortcuts-host');
 }
 
 /** Renders a ControlMeta tree with the standard DialKit controls. */

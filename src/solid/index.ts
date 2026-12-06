@@ -45,7 +45,6 @@ export {
   DialPad,
   PresetManager,
   VersionGallery,
-  ShortcutsMenu,
   ControlRenderer,
 } from './controls';
 export type { DialPadProps } from '../vanilla/index';

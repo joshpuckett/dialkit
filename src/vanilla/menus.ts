@@ -1,8 +1,7 @@
-import { DialStore, type Preset, type ShortcutConfig } from '../store/DialStore';
+import { DialStore, type Preset } from '../store/DialStore';
 import { connectDropdownKeyboard, type DropdownKind } from '../dropdown-keyboard';
 import { openDropdownOnKey } from '../control-keyboard';
 import { applyDropdownPosition, getDialKitPortalRoot, getDropdownPosition, observeDropdownPosition } from '../dropdown-position';
-import { findControl, formatToggleShortcut } from '../shortcut-utils';
 import { ICON_CHEVRON, ICON_TRASH, ICON_PLUS, ICON_CHECK } from '../icons';
 import { deleteVersion } from '../versions/controller';
 import { eventWithin, getPopupContainer } from '../dom-root';
@@ -10,11 +9,10 @@ import { element, icon, type Mounted } from './dom';
 import { createPresence, createSpringValue, springEasing, type Presence, type SpringOptions } from './animation';
 
 // The motion of every menu. Popups spring in and out on the same curve; the
-// chevron and the pressed trigger are springs that can be turned round mid-flight.
+// chevron is a spring that can be turned round mid-flight.
 const POPUP_SPRING: SpringOptions = { visualDuration: 0.15, bounce: 0 };
 const CHEVRON_SPRING: SpringOptions = { visualDuration: 0.2, bounce: 0.15 };
-const PRESS_SPRING: SpringOptions = { visualDuration: 0.15, bounce: 0.3 };
-/** Preset and shortcut menus rise 4px into place wherever they open. */
+/** The preset menu rises 4px into place wherever it opens. */
 const MENU_HIDDEN: Keyframe = { opacity: 0, transform: 'translateY(4px) scale(0.97)' };
 
 /**
@@ -43,60 +41,11 @@ function setData(node: HTMLElement, key: string, value: string) {
 /** The trigger's chevron: points up while its menu is open. */
 function mountChevron(trigger: HTMLElement) {
   const chevron = icon(ICON_CHEVRON, 'dialkit-select-chevron');
-  chevron.setAttribute('stroke-width', '2.5');
   const rotation = createSpringValue(0, degrees => {
     chevron.style.transform = degrees ? `rotate(${degrees}deg)` : '';
   }, CHEVRON_SPRING);
   trigger.append(chevron);
   return { element: chevron, setOpen: (open: boolean) => rotation.set(open ? 180 : 0), destroy: () => rotation.stop() };
-}
-
-/** Shrinks a button a little while it is held, by pointer or with Enter. */
-function mountPressScale(button: HTMLElement, pressed = 0.9) {
-  const scale = createSpringValue(1, value => {
-    button.style.transform = value === 1 ? '' : `scale(${value})`;
-  }, PRESS_SPRING, 0.0005);
-  let held = false;
-  const release = () => {
-    if (!held)
-      return;
-    held = false;
-    window.removeEventListener('pointerup', release);
-    window.removeEventListener('pointercancel', release);
-    scale.set(1);
-  };
-  const press = () => {
-    if (held)
-      return;
-    held = true;
-    window.addEventListener('pointerup', release);
-    window.addEventListener('pointercancel', release);
-    scale.set(pressed);
-  };
-  const pointerdown = (event: PointerEvent) => {
-    if (event.button === 0 && event.isPrimary)
-      press();
-  };
-  const keydown = (event: KeyboardEvent) => {
-    if (event.key === 'Enter' && !event.repeat)
-      press();
-  };
-  const keyup = (event: KeyboardEvent) => {
-    if (event.key === 'Enter')
-      release();
-  };
-  button.addEventListener('pointerdown', pointerdown);
-  button.addEventListener('keydown', keydown);
-  button.addEventListener('keyup', keyup);
-  button.addEventListener('blur', release);
-  return () => {
-    release();
-    scale.stop();
-    button.removeEventListener('pointerdown', pointerdown);
-    button.removeEventListener('keydown', keydown);
-    button.removeEventListener('keyup', keyup);
-    button.removeEventListener('blur', release);
-  };
 }
 
 export interface PopupMenuOptions {
@@ -228,7 +177,7 @@ export function popupMenu(trigger: HTMLButtonElement, options: PopupMenuOptions)
       show();
   };
   const key = (e: KeyboardEvent) => openDropdownOnKey(e, show);
-  trigger.setAttribute('aria-haspopup', options.kind === 'select' ? 'listbox' : options.kind === 'presets' ? 'menu' : 'dialog');
+  trigger.setAttribute('aria-haspopup', options.kind === 'select' ? 'listbox' : 'menu');
   trigger.setAttribute('aria-expanded', 'false');
   trigger.addEventListener('click', click);
   trigger.addEventListener('keydown', key);
@@ -389,8 +338,7 @@ export function mountPresetManager(host: HTMLElement, initial: PresetManagerProp
       const divider = element('div', 'dialkit-preset-divider');
       divider.setAttribute('role', 'separator');
       const create = element('button', 'dialkit-preset-create');
-      const plus = icon(ICON_PLUS[0], 'dialkit-preset-check');
-      plus.setAttribute('stroke-width', '2.5');
+      const plus = icon(ICON_PLUS, 'dialkit-preset-check');
       plus.removeAttribute('stroke-linejoin');
       create.append(plus, document.createTextNode('New version'));
       create.addEventListener('click', () => {
@@ -417,80 +365,6 @@ export function mountPresetManager(host: HTMLElement, initial: PresetManagerProp
       menu.destroy();
       chevron.destroy();
       row.remove();
-    }
-  };
-}
-
-// What the shortcuts menu shows for each shortcut. A shortcut without a key
-// works by hovering its control, so it has no key to name.
-function shortcutKeyLabel(shortcut: ShortcutConfig): string {
-  return shortcut.key ? formatToggleShortcut(shortcut) : '—';
-}
-function shortcutModeLabel(shortcut: ShortcutConfig): string {
-  const interaction = shortcut.interaction ?? 'scroll';
-  if (interaction === 'scroll-only' || (interaction === 'scroll' && !shortcut.key))
-    return 'scroll';
-  return `key+${interaction}`;
-}
-export interface ShortcutsMenuProps {
-  panelId: string;
-}
-export function mountShortcutsMenu(host: HTMLElement, initial: ShortcutsMenuProps): Mounted<ShortcutsMenuProps> {
-  let props = initial;
-  const trigger = element('button', 'dialkit-shortcuts-trigger');
-  trigger.title = 'Keyboard shortcuts';
-  trigger.setAttribute('aria-label', trigger.title);
-  trigger.append(icon(['M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z', 'M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8']));
-  host.append(trigger);
-  const stopPress = mountPressScale(trigger);
-  let built = '';
-  let builtIn: HTMLElement | undefined;
-  const menu = popupMenu(trigger, {
-    className: 'dialkit-shortcuts-dropdown',
-    kind: 'help',
-    hidden: MENU_HIDDEN,
-    width: 280,
-    populate(popup) {
-      const panel = DialStore.getPanel(props.panelId);
-      const rows = Object.entries(panel?.shortcuts ?? {}).map(([path, shortcut]) =>
-        [shortcutKeyLabel(shortcut), findControl(panel!.controls, path)?.label ?? path, shortcutModeLabel(shortcut)]);
-      const signature = JSON.stringify(rows);
-      if (built === signature && builtIn === popup)
-        return false;
-      built = signature;
-      builtIn = popup;
-      const list = element('div', 'dialkit-shortcuts-list');
-      for (const [key, label, mode] of rows) {
-        const row = element('div', 'dialkit-shortcuts-row');
-        row.append(element('span', 'dialkit-shortcuts-row-key', key), element('span', 'dialkit-shortcuts-row-label', label), element('span', 'dialkit-shortcuts-row-mode', mode));
-        list.append(row);
-      }
-      popup.replaceChildren(element('div', 'dialkit-shortcuts-title', 'Keyboard Shortcuts'), list, element('div', 'dialkit-shortcuts-hint', 'See pill badges on controls for keys'));
-      return true;
-    },
-  });
-  let shown: boolean | undefined;
-  const render = () => {
-    const any = Object.keys(DialStore.getPanel(props.panelId)?.shortcuts ?? {}).length > 0;
-    if (shown !== any) {
-      shown = any;
-      trigger.style.display = any ? '' : 'none';
-      if (!any)
-        menu.close();
-    }
-    menu.refresh();
-  };
-  const stop = DialStore.subscribeGlobal(render);
-  render();
-  return {
-    update(next) {
-      props = next;
-      render();
-    }, destroy() {
-      stop();
-      stopPress();
-      menu.destroy();
-      trigger.remove();
     }
   };
 }

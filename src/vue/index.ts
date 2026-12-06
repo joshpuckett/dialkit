@@ -42,7 +42,6 @@ export {
   ImageControl,
   DialPad,
   PresetManager,
-  ShortcutsMenu,
   VersionGallery,
   ControlRenderer,
 } from './components/controls';

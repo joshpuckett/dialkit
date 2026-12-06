@@ -8,7 +8,6 @@ import {
   mountImageControl,
   mountPresetManager,
   mountSelectControl,
-  mountShortcutsMenu,
   mountSlider,
   mountSpringControl,
   mountSpringVisualization,
@@ -211,16 +210,6 @@ export const PresetManager = defineComponent({
   },
   setup(props) {
     return island('presets', mountPresetManager, () => plain(props));
-  },
-});
-
-export const ShortcutsMenu = defineComponent({
-  name: 'DialKitShortcutsMenu',
-  props: {
-    panelId: { type: String as PropType<string>, required: true },
-  },
-  setup(props) {
-    return island('shortcuts', mountShortcutsMenu, () => plain(props));
   },
 });
 

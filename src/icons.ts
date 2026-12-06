@@ -1,78 +1,109 @@
 // Shared SVG icon geometry — single source of truth across all framework adapters.
+//
+// One house style on a 16 grid: 1.25 strokes, round caps and joins, corners
+// softened to the same radius family. Corners are continuous ("smooth"): each is
+// one cubic reaching 1.5x its radius along both edges, anchors on the quarter
+// grid, so curvature eases in from the straight sides. Draw with ICON_VIEWBOX and ICON_STROKE
+// (icon() in vanilla/dom.ts does). The save icon keeps its own 24 grid (save-icon.ts).
 
-export const ICON_CHEVRON = 'M6 9.5L12 15.5L18 9.5';
+export const ICON_VIEWBOX = '0 0 16 16';
+export const ICON_STROKE = 1.25;
 
-export const ICON_CLOSE = 'M6 6L18 18M18 6L6 18';
+export const ICON_CHEVRON = 'M4 6L8 10L12 6';
 
-export const ICON_CHECK = 'M5 12.75L10 19L19 5';
+export const ICON_CLOSE = 'M4 4L12 12M12 4L4 12';
 
-export const ICON_PAUSE = [
-  'M6.75 3C5.23122 3 4 4.23122 4 5.75V18.25C4 19.7688 5.23122 21 6.75 21H7.25C8.76878 21 10 19.7688 10 18.25V5.75C10 4.23122 8.76878 3 7.25 3H6.75Z',
-  'M16.75 3C15.2312 3 14 4.23122 14 5.75V18.25C14 19.7688 15.2312 21 16.75 21H17.25C18.7688 21 20 19.7688 20 18.25V5.75C20 4.23122 18.7688 3 17.25 3H16.75Z',
-];
+export const ICON_CHECK = 'M3 8.5L6.5 12L13 4.5';
 
-export const ICON_PLAY = 'M9.24394 2.36758C7.41419 1.18362 5 2.49701 5 4.67639V19.3238C5 21.5032 7.41419 22.8166 9.24394 21.6326L20.5624 14.3089C22.2371 13.2253 22.2372 10.775 20.5624 9.69129L9.24394 2.36758Z';
+export const ICON_PLUS = 'M8 3V13M3 8H13';
 
-export const ICON_REPLAY = [
-  'M12 2.5C17.2466 2.50016 21.5 6.7534 21.5 12C21.5 17.2466 17.2466 21.4998 12 21.5C7.52191 21.5 3.76987 18.4025 2.76465 14.2344C2.63517 13.6975 2.96508 13.1578 3.50195 13.0283C4.03883 12.8988 4.57851 13.2288 4.70801 13.7656C5.5016 17.0563 8.46701 19.5 12 19.5C16.142 19.4998 19.5 16.142 19.5 12C19.5 7.85796 16.142 4.50016 12 4.5C9.32981 4.5 6.98389 5.89541 5.6543 8H7.5C8.05228 8 8.5 8.44772 8.5 9C8.5 9.55228 8.05228 10 7.5 10H3.5C2.94772 10 2.5 9.55228 2.5 9V5C2.5 4.44772 2.94772 4 3.5 4C4.05228 4 4.5 4.44772 4.5 5V6.16797C6.2376 3.93677 8.95063 2.5 12 2.5Z',
-  'M10 9.94043C10 9.33379 10.6826 8.97849 11.1797 9.32617L14.1221 11.3857C14.5486 11.6843 14.5486 12.3157 14.1221 12.6143L11.1797 14.6738C10.6826 15.0215 10 14.6662 10 14.0596V9.94043Z',
-];
-
-export const ICON_TIMELINE = [
-  'M18.868 10C20.8517 10.0003 22.2886 11.8914 21.7577 13.8027L20.369 18.8027C20.0083 20.1012 18.826 20.9999 17.4784 21H6.51941C5.17179 21 3.98948 20.1012 3.62878 18.8027L2.24011 13.8027C1.7092 11.8913 3.14603 10.0003 5.12976 10H18.868Z',
-  'M18.9989 6.5C19.5511 6.50007 19.9989 6.94776 19.9989 7.5C19.9989 8.05224 19.5511 8.49993 18.9989 8.5H4.9989C4.44661 8.5 3.9989 8.05228 3.9989 7.5C3.9989 6.94772 4.44661 6.5 4.9989 6.5H18.9989Z',
-  'M16.9989 3C17.5511 3.00007 17.9989 3.44776 17.9989 4C17.9989 4.55224 17.5511 4.99993 16.9989 5H6.9989C6.44661 5 5.9989 4.55228 5.9989 4C5.9989 3.44772 6.44661 3 6.9989 3H16.9989Z',
-];
-
-export const ICON_CLIPBOARD = {
-  board: 'M8 6C8 4.34315 9.34315 3 11 3H13C14.6569 3 16 4.34315 16 6V7H8V6Z',
-  sparkle: 'M19.2405 16.1852L18.5436 14.3733C18.4571 14.1484 18.241 14 18 14C17.759 14 17.5429 14.1484 17.4564 14.3733L16.7595 16.1852C16.658 16.4493 16.4493 16.658 16.1852 16.7595L14.3733 17.4564C14.1484 17.5429 14 17.759 14 18C14 18.241 14.1484 18.4571 14.3733 18.5436L16.1852 19.2405C16.4493 19.342 16.658 19.5507 16.7595 19.8148L17.4564 21.6267C17.5429 21.8516 17.759 22 18 22C18.241 22 18.4571 21.8516 18.5436 21.6267L19.2405 19.8148C19.342 19.5507 19.5507 19.342 19.8148 19.2405L21.6267 18.5436C21.8516 18.4571 22 18.241 22 18C22 17.759 21.8516 17.5429 21.6267 17.4564L19.8148 16.7595C19.5507 16.658 19.342 16.4493 19.2405 16.1852Z',
-  body: 'M16 5H17C18.6569 5 20 6.34315 20 8V11M8 5H7C5.34315 5 4 6.34315 4 8V18C4 19.6569 5.34315 21 7 21H12',
-};
-
-export const ICON_CLIPBOARD_PLAIN = {
-  board: ICON_CLIPBOARD.board,
-  body: 'M16 5H17C18.6569 5 20 6.34315 20 8V18C20 19.6569 18.6569 21 17 21H7C5.34315 21 4 19.6569 4 18V8C4 6.34315 5.34315 5 7 5H8',
-};
-
-export const ICON_PLUS = ['M5 12H19M12 5V19'];
-
-export const ICON_ADD_PRESET = [
-  'M4 6H20',
-  'M4 12H10',
-  'M15 15L21 15',
-  'M18 12V18',
-  'M4 18H10',
-];
-
+// A can that narrows to a round base, a lid line, an arched handle, two ribs leaning in.
+// The can is 10 wide at the lid and 8 at the base, 10 tall; the lid 12, the handle 4.
 export const ICON_TRASH = [
-  'M5 6.5L5.80734 18.2064C5.91582 19.7794 7.22348 21 8.80023 21H15.1998C16.7765 21 18.0842 19.7794 18.1927 18.2064L19 6.5',
-  'M10 11V16',
-  'M14 11V16',
-  'M3.5 6H20.5',
-  'M8.07092 5.74621C8.42348 3.89745 10.0485 2.5 12 2.5C13.9515 2.5 15.5765 3.89745 15.9291 5.74621',
+  'M3 4L3.75 11.5C3.8881 12.8807 4.8146 14 8 14C11.1854 14 12.1119 12.8807 12.25 11.5L13 4Z',
+  'M2 4H14',
+  'M6 4A2 2 0 0 1 10 4',
+  'M6.25 7L6.5 11M9.75 7L9.5 11',
 ];
 
+// Copy prompt: a 10 by 12 clipboard, a 4 by 3 clip centred on its top edge, two lines of text.
+export const ICON_CLIPBOARD = [
+  'M6 2.5C3.5621 2.5 3 3.0621 3 5.5V11.5C3 13.9379 3.5621 14.5 6 14.5H10C12.4379 14.5 13 13.9379 13 11.5V5.5C13 3.0621 12.4379 2.5 10 2.5',
+  'M7.5 1H8.5C9.719 1 10 1.281 10 2.5C10 3.719 9.719 4 8.5 4H7.5C6.281 4 6 3.719 6 2.5C6 1.281 6.281 1 7.5 1Z',
+  'M6 8H10M6 10.5H8.5',
+];
+
+// Replay: an open loop round (8, 8), 10 across like the plus and the check, its
+// arrowhead at the top left. Radius 5 is a 3-4-5 hypotenuse, so the loop's open
+// end lands on the grid at (4, 5).
+export const ICON_REPLAY = [
+  'M3 8A5 5 0 1 0 4 5',
+  'M4 3V5H6',
+];
+
+/**
+ * Play and pause as two four-point shapes each, matched point for point so one
+ * morphs into the other. Drawn filled and stroked ICON_PLAY_STROKE wide with
+ * round joins, which rounds every corner by half that (1.5), as round as the
+ * filled bars and triangle picked for them. So each pause bar is a hairline the
+ * stroke fattens into a 3-wide capsule.
+ */
+export type IconQuad = readonly (readonly [number, number])[];
+// The triangle is 5 by 7 (8 by 10 once stroked), as tall as the bars, split on the grid at x = 8.5.
+export const ICON_PLAY_SHAPES: readonly IconQuad[] = [
+  [[6, 4.5], [8.5, 6.25], [8.5, 9.75], [6, 11.5]],
+  [[8.5, 6.25], [11, 8], [11, 8], [8.5, 9.75]],
+];
+export const ICON_PAUSE_SHAPES: readonly IconQuad[] = [
+  [[4.99, 4.5], [5.01, 4.5], [5.01, 11.5], [4.99, 11.5]],
+  [[10.99, 4.5], [11.01, 4.5], [11.01, 11.5], [10.99, 11.5]],
+];
+export const ICON_PLAY_STROKE = 3;
+
+// The timeline toggle: two lines over a tray. Outlined at rest; while the dock
+// is shown the same tray is filled in, its outline unchanged.
+export const ICON_TIMELINE = {
+  // Lines 6 and 8 wide; the tray 10 across the top, 8 across the bottom, 6 tall.
+  lines: 'M5 2.5H11M4 5H12',
+  tray: 'M3.25 9C3.0794 7.9763 3.3096 7.5 5 7.5L11 7.5C12.6904 7.5 12.9206 7.9763 12.75 9L12.25 12C12.0794 13.0237 11.6904 13.5 10 13.5L6 13.5C4.3096 13.5 3.9206 13.0237 3.75 12Z',
+};
+
+// Versions: two 8 by 10 cards fanned, the back one tilted about its centre and cut away (with a gap) where the front one sits.
+export const ICON_VERSIONS = {
+  back: 'M8 2H10C12.4379 2 13 2.5621 13 5V9C13 11.4379 12.4379 12 10 12H8C5.5621 12 5 11.4379 5 9V5C5 2.5621 5.5621 2 8 2Z',
+  backTransform: 'rotate(12 9 7)',
+  front: 'M5 4.5H7C9.4379 4.5 10 5.0621 10 7.5V11.5C10 13.9379 9.4379 14.5 7 14.5H5C2.5621 14.5 2 13.9379 2 11.5V7.5C2 5.0621 2.5621 4.5 5 4.5Z',
+};
+
+// Image placeholder: a rounded frame, a hill swooping to its bottom edge, a sun.
+export const ICON_IMAGE = [
+  'M6.25 2H9.75C13.2688 2 14 2.7312 14 6.25V9.75C14 13.2688 13.2688 14 9.75 14H6.25C2.7312 14 2 13.2688 2 9.75V6.25C2 2.7312 2.7312 2 6.25 2Z',
+  'M2 10.25C5 8.5 8.25 9.5 10.75 14',
+  'M8.75 6a1.25 1.25 0 1 0 2.5 0a1.25 1.25 0 1 0 -2.5 0Z',
+];
+
+// Upload: an 8-tall arrow rising out of a 10 by 4 tray.
+export const ICON_UPLOAD = [
+  'M8 10.5V2.5M5 5.5L8 2.5L11 5.5',
+  'M3 9.5V10.5C3 12.9379 3.5621 13.5 6 13.5H10C12.4379 13.5 13 12.9379 13 10.5V9.5',
+];
+
+// The closed panel: three slider bars (0.75 thick, round ends) each stopping on a
+// radius-3 circle round its knob, and the knobs, exactly at (10.5, 3.5), (6, 8), (9.5, 12.5).
 export const ICON_PANEL = {
-  path: 'M6.84766 11.75C6.78583 11.9899 6.75 12.2408 6.75 12.5C6.75 12.7592 6.78583 13.0101 6.84766 13.25H2C1.58579 13.25 1.25 12.9142 1.25 12.5C1.25 12.0858 1.58579 11.75 2 11.75H6.84766ZM14 11.75C14.4142 11.75 14.75 12.0858 14.75 12.5C14.75 12.9142 14.4142 13.25 14 13.25H12.6523C12.7142 13.0101 12.75 12.7592 12.75 12.5C12.75 12.2408 12.7142 11.9899 12.6523 11.75H14ZM3.09766 7.25C3.03583 7.48994 3 7.74075 3 8C3 8.25925 3.03583 8.51006 3.09766 8.75H2C1.58579 8.75 1.25 8.41421 1.25 8C1.25 7.58579 1.58579 7.25 2 7.25H3.09766ZM14 7.25C14.4142 7.25 14.75 7.58579 14.75 8C14.75 8.41421 14.4142 8.75 14 8.75H8.90234C8.96417 8.51006 9 8.25925 9 8C9 7.74075 8.96417 7.48994 8.90234 7.25H14ZM7.59766 2.75C7.53583 2.98994 7.5 3.24075 7.5 3.5C7.5 3.75925 7.53583 4.01006 7.59766 4.25H2C1.58579 4.25 1.25 3.91421 1.25 3.5C1.25 3.08579 1.58579 2.75 2 2.75H7.59766ZM14 2.75C14.4142 2.75 14.75 3.08579 14.75 3.5C14.75 3.91421 14.4142 4.25 14 4.25H13.4023C13.4642 4.01006 13.5 3.75925 13.5 3.5C13.5 3.24075 13.4642 2.98994 13.4023 2.75H14Z',
+  path: 'M7.5953 2.75A3 3 0 0 0 7.5953 4.25H2A0.75 0.75 0 0 1 2 2.75ZM13.4047 2.75H14A0.75 0.75 0 0 1 14 4.25H13.4047A3 3 0 0 0 13.4047 2.75ZM3.0953 7.25A3 3 0 0 0 3.0953 8.75H2A0.75 0.75 0 0 1 2 7.25ZM8.9047 7.25H14A0.75 0.75 0 0 1 14 8.75H8.9047A3 3 0 0 0 8.9047 7.25ZM6.5953 11.75A3 3 0 0 0 6.5953 13.25H2A0.75 0.75 0 0 1 2 11.75ZM12.4047 11.75H14A0.75 0.75 0 0 1 14 13.25H12.4047A3 3 0 0 0 12.4047 11.75Z',
   circles: [
-    { cx: '6', cy: '8', r: '0.998596' },
-    { cx: '10.4999', cy: '3.5', r: '0.998657' },
-    { cx: '9.75015', cy: '12.5', r: '0.997986' },
+    { cx: '6', cy: '8', r: '1' },
+    { cx: '10.5', cy: '3.5', r: '1' },
+    { cx: '9.5', cy: '12.5', r: '1' },
   ],
 };
 
-export const ICON_GRID = [
-  'M4 6.5C4 5.11929 5.11929 4 6.5 4H8.5C9.88071 4 11 5.11929 11 6.5V8.5C11 9.88071 9.88071 11 8.5 11H6.5C5.11929 11 4 9.88071 4 8.5V6.5Z',
-  'M13 6.5C13 5.11929 14.1193 4 15.5 4H17.5C18.8807 4 20 5.11929 20 6.5V8.5C20 9.88071 18.8807 11 17.5 11H15.5C14.1193 11 13 9.88071 13 8.5V6.5Z',
-  'M4 15.5C4 14.1193 5.11929 13 6.5 13H8.5C9.88071 13 11 14.1193 11 15.5V17.5C11 18.8807 9.88071 20 8.5 20H6.5C5.11929 20 4 18.8807 4 17.5V15.5Z',
-  'M13 15.5C13 14.1193 14.1193 13 15.5 13H17.5C18.8807 13 20 14.1193 20 15.5V17.5C20 18.8807 18.8807 20 17.5 20H15.5C14.1193 20 13 18.8807 13 17.5V15.5Z',
-];
-
-// Save changes (apply to source): a page with an arrow writing into it.
+// Save changes (apply to source), static: a page with an arrow writing into it.
+// The live button uses save-icon.ts, which poses the same mark.
 export const ICON_APPLY_SOURCE = [
-  'M19 9V18C19 19.6569 17.6569 21 16 21H8C6.34315 21 5 19.6569 5 18V6C5 4.34315 6.34315 3 8 3H13L19 9Z',
-  'M13 3V7C13 8.10457 13.8954 9 15 9H19',
-  'M12 11.5V17',
-  'M9.5 14.5L12 17L14.5 14.5',
+  'M13 6V11C13 13.4379 12.4379 14 10 14H6C3.5621 14 3 13.4379 3 11V5C3 2.5621 3.5621 2 6 2H9L13 6Z',
+  'M9 2V4C9 5.6253 9.3747 6 11 6H13',
+  'M8 7.667V11.333',
+  'M6.333 9.667L8 11.333L9.667 9.667',
 ];

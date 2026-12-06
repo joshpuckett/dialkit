@@ -2,6 +2,7 @@ import type { ImageOption } from './store/DialStore';
 import { adjacentTabStop } from './control-keyboard';
 import { applyDropdownPosition, getDialKitPortalRoot, getDropdownPosition, observeDropdownPosition } from './dropdown-position';
 import { eventWithin, getActiveElement, onFocusOutside } from './dom-root';
+import { ICON_IMAGE, ICON_STROKE, ICON_UPLOAD, ICON_VIEWBOX } from './icons';
 
 export type ImageControlProps = {
   label: string;
@@ -24,17 +25,19 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: strin
 
 function icon(kind: 'image' | 'upload') {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('class', 'dialkit-glyph');
+  svg.setAttribute('viewBox', ICON_VIEWBOX);
   svg.setAttribute('fill', 'none');
   svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', '1.5');
+  svg.setAttribute('stroke-width', String(ICON_STROKE));
   svg.setAttribute('stroke-linecap', 'round');
   svg.setAttribute('stroke-linejoin', 'round');
   svg.setAttribute('aria-hidden', 'true');
-  const path = document.createElementNS(svg.namespaceURI, 'path');
-  path.setAttribute('d', kind === 'upload' ? 'M12 16V3m-4 4 4-4 4 4M4 15v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5'
-    : 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm-2 13 5-5 4 4 3-3 6 6M15 7h.01');
-  svg.append(path);
+  for (const d of kind === 'upload' ? ICON_UPLOAD : ICON_IMAGE) {
+    const path = document.createElementNS(svg.namespaceURI, 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
   return svg;
 }
 

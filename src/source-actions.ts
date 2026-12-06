@@ -13,7 +13,7 @@
 import type { DialValue } from './store/DialStore';
 import { COPY_LABEL, FACE_SWAP, SAVE_LABEL, createSourceApplyControl, getSourceWriter, subscribeSourceWriter } from './source-apply';
 import type { SourceActionIcon, SourceActionView, SourceApplyControl } from './source-apply';
-import { ICON_APPLY_SOURCE, ICON_CHECK, ICON_CLIPBOARD_PLAIN, ICON_CLOSE } from './icons';
+import { ICON_APPLY_SOURCE, ICON_CHECK, ICON_CLIPBOARD, ICON_CLOSE } from './icons';
 import { morphText } from './morph-text';
 import { createSaveIcon, setSaveIconState, type SaveIconState } from './save-icon';
 import { element, icon, type Mounted } from './vanilla/dom';
@@ -30,7 +30,7 @@ export interface SourceActionsProps {
 
 const ICONS: Record<SourceActionIcon, readonly string[]> = {
   save: ICON_APPLY_SOURCE,
-  clipboard: [ICON_CLIPBOARD_PLAIN.board, ICON_CLIPBOARD_PLAIN.body],
+  clipboard: ICON_CLIPBOARD,
   check: [ICON_CHECK],
   close: [ICON_CLOSE],
 };

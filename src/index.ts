@@ -52,7 +52,6 @@ export {
   DialPad,
   PresetManager,
   VersionGallery,
-  ShortcutsMenu,
 } from './components/controls';
 export { Folder } from './components/Folder';
 export type { DialPadProps } from './vanilla';

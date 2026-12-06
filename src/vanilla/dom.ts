@@ -1,4 +1,5 @@
 import { getActiveElement } from '../dom-root';
+import { ICON_STROKE, ICON_VERSIONS, ICON_VIEWBOX } from '../icons';
 
 export interface Mounted<P> {
   /** Cheap and idempotent: call it on every framework render. */
@@ -21,10 +22,26 @@ export function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<
     node.setAttribute(key, String(value));
   return node;
 }
-export function icon(paths: string | readonly string[], className = '', viewBox = '0 0 24 24') {
-  const node = svg('svg', { class: className, viewBox, fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' });
+/** An outlined icon: the 16-grid house style (icons.ts) unless another viewBox is given. Class dialkit-glyph gives it the one icon colour. */
+export function icon(paths: string | readonly string[], className = '', viewBox = ICON_VIEWBOX, strokeWidth = viewBox === ICON_VIEWBOX ? ICON_STROKE : 2) {
+  const node = svg('svg', { class: className ? `dialkit-glyph ${className}` : 'dialkit-glyph', viewBox, fill: 'none', stroke: 'currentColor', 'stroke-width': strokeWidth, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' });
   for (const d of typeof paths === 'string' ? [paths] : paths)
     node.append(svg('path', { d }));
+  return node;
+}
+let versionsIconCount = 0;
+/** The versions icon: the back card is masked away, with a gap, where the front card sits. */
+export function versionsIcon(className = '') {
+  const node = icon([], className);
+  const id = `dialkit-versions-cut-${++versionsIconCount}`;
+  const mask = svg('mask', { id, maskUnits: 'userSpaceOnUse', x: -2, y: -2, width: 20, height: 20 });
+  mask.append(
+    svg('rect', { x: -2, y: -2, width: 20, height: 20, fill: 'white' }),
+    svg('path', { d: ICON_VERSIONS.front, fill: 'black', stroke: 'black', 'stroke-width': ICON_STROKE * 2 }),
+  );
+  const back = svg('g', { mask: `url(#${id})` });
+  back.append(svg('path', { d: ICON_VERSIONS.back, transform: ICON_VERSIONS.backTransform }));
+  node.append(mask, back, svg('path', { d: ICON_VERSIONS.front }));
   return node;
 }
 export function button(title: string, paths: string | readonly string[], onClick: () => void) {
