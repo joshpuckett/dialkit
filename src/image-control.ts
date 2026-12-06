@@ -2,7 +2,8 @@ import type { ImageOption } from './store/DialStore';
 import { adjacentTabStop } from './control-keyboard';
 import { applyDropdownPosition, getDialKitPortalRoot, getDropdownPosition, observeDropdownPosition } from './dropdown-position';
 import { eventWithin, getActiveElement, onFocusOutside } from './dom-root';
-import { ICON_IMAGE, ICON_STROKE, ICON_UPLOAD, ICON_VIEWBOX } from './icons';
+import { ICON_IMAGE, ICON_UPLOAD } from './icons';
+import { element, icon } from './vanilla/dom';
 
 export type ImageControlProps = {
   label: string;
@@ -14,32 +15,6 @@ export type ImageControlProps = {
 type NamedImage = { value: string; label: string };
 let imageControlId = 0;
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
-
-function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  el.className = className;
-  if (text) el.textContent = text;
-  if (tag === 'button') (el as HTMLButtonElement).type = 'button';
-  return el;
-}
-
-function icon(kind: 'image' | 'upload') {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('class', 'dialkit-glyph');
-  svg.setAttribute('viewBox', ICON_VIEWBOX);
-  svg.setAttribute('fill', 'none');
-  svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', String(ICON_STROKE));
-  svg.setAttribute('stroke-linecap', 'round');
-  svg.setAttribute('stroke-linejoin', 'round');
-  svg.setAttribute('aria-hidden', 'true');
-  for (const d of kind === 'upload' ? ICON_UPLOAD : ICON_IMAGE) {
-    const path = document.createElementNS(svg.namespaceURI, 'path');
-    path.setAttribute('d', d);
-    svg.append(path);
-  }
-  return svg;
-}
 
 export function imageLabel(value: string): string {
   if (!value) return 'No image';
@@ -71,7 +46,7 @@ function sameOptions(a: ImageOption[] | undefined, b: ImageOption[] | undefined)
 function preview(className: string) {
   const frame = element('span', `dialkit-image-frame ${className}`);
   const fallback = element('span', 'dialkit-image-fallback');
-  fallback.append(icon('image'));
+  fallback.append(icon(ICON_IMAGE));
   const img = element('img', 'dialkit-image-img');
   img.alt = '';
   img.draggable = false;
@@ -181,7 +156,7 @@ export function mountImageControl(host: HTMLElement, initial: ImageControlProps,
     const empty = element('div', 'dialkit-image-empty', 'Choose an image to get started.');
     const upload = element('button', 'dialkit-button dialkit-image-upload');
     const uploadText = element('span', '', 'Upload image');
-    upload.append(icon('upload'), uploadText);
+    upload.append(icon(ICON_UPLOAD), uploadText);
     const status = element('div', 'dialkit-image-status');
     status.setAttribute('role', 'status');
     status.hidden = true;

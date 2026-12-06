@@ -288,23 +288,7 @@
   overflow: hidden;
 }
 
-.dialkit-folder-copy {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  background: transparent;
-  border: none;
-  cursor: pointer;
-}
 
-.dialkit-folder-copy svg {
-  width: 14px;
-  height: 14px;
-  color: var(--dial-text-section);
-}
 
 .dialkit-folder-icon {
   width: 20px;
@@ -1239,7 +1223,7 @@
 .dialkit-image-frame { position: relative; display: block; overflow: hidden; border-radius: var(--dial-radius); background: repeating-conic-gradient(var(--dial-surface) 0% 25%, transparent 0% 50%) 0 / 12px 12px, var(--dial-surface); }
 .dialkit-image-img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .dialkit-image-fallback { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dial-text-tertiary); }
-.dialkit-image-fallback svg { width: 24px; height: 24px; }
+.dialkit-image-fallback svg { width: 16px; height: 16px; }
 .dialkit-image-thumbnail { flex: 0 0 38px; height: 26px; border-radius: 5px; box-shadow: inset 0 0 0 1px var(--dial-border); }
 .dialkit-image-thumbnail svg { width: 16px; height: 16px; }
 .dialkit-image-popover {
@@ -1276,7 +1260,7 @@
 .dialkit-image-option:hover { background: var(--dial-surface-hover); border-color: var(--dial-border-hover); }
 .dialkit-image-option[aria-pressed="true"] { border-color: var(--dial-text-label); background: var(--dial-surface-active); }
 .dialkit-image-upload { display: flex; flex: none; align-items: center; justify-content: center; gap: 8px; width: 100%; }
-.dialkit-image-upload svg { width: 15px; height: 15px; }
+.dialkit-image-upload svg { width: 16px; height: 16px; }
 .dialkit-image-popover[data-dragging="true"] .dialkit-image-upload { background: var(--dial-surface-hover); color: var(--dial-text-primary); }
 .dialkit-image-upload[aria-disabled="true"] { opacity: 0.6; cursor: progress; }
 .dialkit-image-empty { padding: 28px 12px; border-radius: var(--dial-radius); background: var(--dial-surface); color: var(--dial-text-tertiary); font-weight: 400; text-align: center; }
@@ -1572,8 +1556,8 @@
 
 .dialkit-preset-delete svg {
   transition: color 150ms ease;
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   pointer-events: none;
 }
 
@@ -1605,8 +1589,8 @@
 }
 
 .dialkit-preset-save-btn svg {
-  width: 12px;
-  height: 12px;
+  width: 16px;
+  height: 16px;
 }
 
 .dialkit-preset-save-row {
@@ -1661,8 +1645,8 @@
 }
 
 .dialkit-preset-confirm svg {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   color: var(--dial-text-label);
 }
 
@@ -2186,14 +2170,14 @@
   background: none;
   border: none;
   padding: 0;
-  margin-left: -2px;
+  margin: 0 -3px 0 -4px;
   cursor: pointer;
   color: var(--dial-text-tertiary);
 }
 
 .dialkit-timeline-group-toggle svg {
-  width: 10px;
-  height: 10px;
+  width: 16px;
+  height: 16px;
   transform: rotate(-90deg);
   transition: transform 0.15s ease;
 }
@@ -2471,7 +2455,7 @@
   width: 24px;
   height: 24px;
   margin-left: auto;
-  padding: 5px;
+  padding: 4px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2488,8 +2472,8 @@
 }
 
 .dialkit-timeline-popover-close svg {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
 }
 
 .dialkit-timeline-popover-body {
@@ -2594,8 +2578,8 @@
 }
 
 .dialkit-preset-check {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   flex-shrink: 0;
 }
 
@@ -2801,8 +2785,8 @@ span.dialkit-version-thumb-label {
 }
 
 .dialkit-version-thumb-delete svg {
-  width: 9px;
-  height: 9px;
+  width: 16px;
+  height: 16px;
 }
 
 .dialkit-version-thumb:hover .dialkit-version-thumb-delete,
@@ -2866,8 +2850,8 @@ span.dialkit-version-thumb-label {
 }
 
 .dialkit-versions-button svg {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   flex-shrink: 0;
 }
 
@@ -3095,8 +3079,8 @@ span.dialkit-version-thumb-label {
 }
 
 .dialkit-version-overlay-close svg {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
 }
 
 /* ---------------------------------------------------------------------------

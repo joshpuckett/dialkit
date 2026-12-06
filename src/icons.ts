@@ -3,11 +3,22 @@
 // One house style on a 16 grid: 1.25 strokes, round caps and joins, corners
 // softened to the same radius family. Corners are continuous ("smooth"): each is
 // one cubic reaching 1.5x its radius along both edges, anchors on the quarter
-// grid, so curvature eases in from the straight sides. Draw with ICON_VIEWBOX and ICON_STROKE
+// grid, so curvature eases in from the straight sides. Draw with ICON_VIEWBOX and iconStroke()
 // (icon() in vanilla/dom.ts does). The save icon keeps its own 24 grid (save-icon.ts).
+//
+// Pixel-fitted for 16px on a 2x screen, the way a font is hinted: every straight
+// horizontal or vertical stretch of a stroke, and every point where a curve runs
+// level or upright, was moved by less than a device pixel so the stroke's edges land
+// on device pixels; everything between was stretched to follow, so curves keep their
+// shape. That is why the numbers are off the quarter grid. A 1.5 stroke (3 device
+// pixels) is crisp on both edges; a 1.25 stroke (2.5) can only be crisp on one, so
+// it keeps the outer edge. Play, pause and the panel already sit on pixels and are
+// as drawn. At other sizes the icons scale as they would have.
 
 export const ICON_VIEWBOX = '0 0 16 16';
 export const ICON_STROKE = 1.25;
+/** The plain line icons (chevron, close, check, plus, replay) draw heavier, since they have no body to carry them. */
+export const ICON_LINE_STROKE = 1.5;
 
 export const ICON_CHEVRON = 'M4 6L8 10L12 6';
 
@@ -15,31 +26,39 @@ export const ICON_CLOSE = 'M4 4L12 12M12 4L4 12';
 
 export const ICON_CHECK = 'M3 8.5L6.5 12L13 4.5';
 
-export const ICON_PLUS = 'M8 3V13M3 8H13';
+// 10 across; a 1.5 line can't be crisp on the centre line, so it sits a quarter right and down.
+export const ICON_PLUS = 'M8.25 3.25V13.25M3.25 8.25H13.25';
 
 // A can that narrows to a round base, a lid line, an arched handle, two ribs leaning in.
 // The can is 10 wide at the lid and 8 at the base, 10 tall; the lid 12, the handle 4.
 export const ICON_TRASH = [
-  'M3 4L3.75 11.5C3.8881 12.8807 4.8146 14 8 14C11.1854 14 12.1119 12.8807 12.25 11.5L13 4Z',
-  'M2 4H14',
-  'M6 4A2 2 0 0 1 10 4',
-  'M6.25 7L6.5 11M9.75 7L9.5 11',
+  'M3.125 4.125L3.875 11.4375C4.0131 12.7837 4.9396 13.875 8 13.875C11.0604 13.875 11.9869 12.7837 12.125 11.4375L12.875 4.125Z',
+  'M2.125 4.125H13.875',
+  'M6.125 4.125C6.125 3.0204 6.9645 2.125 8 2.125C9.0355 2.125 9.875 3.0204 9.875 4.125',
+  'M6.3594 7.05L6.5938 10.95M9.6406 7.05L9.4063 10.95',
 ];
 
 // Copy prompt: a 10 by 12 clipboard, a 4 by 3 clip centred on its top edge, two lines of text.
 export const ICON_CLIPBOARD = [
-  'M6 2.5C3.5621 2.5 3 3.0621 3 5.5V11.5C3 13.9379 3.5621 14.5 6 14.5H10C12.4379 14.5 13 13.9379 13 11.5V5.5C13 3.0621 12.4379 2.5 10 2.5',
-  'M7.5 1H8.5C9.719 1 10 1.281 10 2.5C10 3.719 9.719 4 8.5 4H7.5C6.281 4 6 3.719 6 2.5C6 1.281 6.281 1 7.5 1Z',
-  'M6 8H10M6 10.5H8.5',
+  'M6.125 2.625C3.6871 2.625 3.125 3.1871 3.125 5.5313V11.375C3.125 13.8129 3.6871 14.375 6.125 14.375H9.875C12.3129 14.375 12.875 13.8129 12.875 11.375V5.5313C12.875 3.1871 12.3129 2.625 9.875 2.625',
+  'M7.5313 1.125H8.4688C9.6116 1.125 9.875 1.406 9.875 2.625C9.875 3.844 9.6116 4.125 8.4688 4.125H7.5313C6.3884 4.125 6.125 3.844 6.125 2.625C6.125 1.406 6.3884 1.125 7.5313 1.125Z',
+  'M6.125 7.875H9.875M6.125 10.375H8.4688',
 ];
 
 // Replay: an open loop round (8, 8), 10 across like the plus and the check, its
-// arrowhead at the top left. Radius 5 is a 3-4-5 hypotenuse, so the loop's open
-// end lands on the grid at (4, 5).
+// arrowhead at the top left. Drawn as radius 5 ending at (4, 5), a 3-4-5 hypotenuse,
+// with arrowhead legs 2.5 long to keep up with the 1.5 line; then fitted.
 export const ICON_REPLAY = [
-  'M3 8A5 5 0 1 0 4 5',
-  'M4 3V5H6',
+  'M2.75 7.9375C2.75 10.8715 5.0574 13.25 7.9722 13.25C10.8871 13.25 13.25 10.8715 13.25 7.9375C13.25 5.0035 10.8871 2.75 7.9722 2.75C6.311 2.75 4.7467 3.491 3.75 4.75',
+  'M3.75 2.25V4.75H6.3889',
 ];
+
+/** The stroke an icon's paths draw at: the line icons heavier than the rest. */
+const LINE_PATHS = new Set<string>([ICON_CHEVRON, ICON_CLOSE, ICON_CHECK, ICON_PLUS, ...ICON_REPLAY]);
+export function iconStroke(paths: string | readonly string[]): number {
+  const list = typeof paths === 'string' ? [paths] : paths;
+  return list.length > 0 && list.every(d => LINE_PATHS.has(d)) ? ICON_LINE_STROKE : ICON_STROKE;
+}
 
 /**
  * Play and pause as two four-point shapes each, matched point for point so one
@@ -64,28 +83,29 @@ export const ICON_PLAY_STROKE = 3;
 // is shown the same tray is filled in, its outline unchanged.
 export const ICON_TIMELINE = {
   // Lines 6 and 8 wide; the tray 10 across the top, 8 across the bottom, 6 tall.
-  lines: 'M5 2.5H11M4 5H12',
-  tray: 'M3.25 9C3.0794 7.9763 3.3096 7.5 5 7.5L11 7.5C12.6904 7.5 12.9206 7.9763 12.75 9L12.25 12C12.0794 13.0237 11.6904 13.5 10 13.5L6 13.5C4.3096 13.5 3.9206 13.0237 3.75 12Z',
+  lines: 'M4.9513 2.625H11.0487M3.935 5.125H12.065',
+  tray: 'M3.1728 9.0625C3.0015 8.0815 3.2334 7.625 4.9513 7.625H11.0487C12.7666 7.625 12.9985 8.0815 12.8272 9.0625L12.319 11.9375C12.1457 12.9185 11.7504 13.375 10.0325 13.375H5.9675C4.2496 13.375 3.8543 12.9185 3.681 11.9375Z',
 };
 
 // Versions: two 8 by 10 cards fanned, the back one tilted about its centre and cut away (with a gap) where the front one sits.
+// The front card is fitted; the tilted back card can't be, and is as drawn.
 export const ICON_VERSIONS = {
   back: 'M8 2H10C12.4379 2 13 2.5621 13 5V9C13 11.4379 12.4379 12 10 12H8C5.5621 12 5 11.4379 5 9V5C5 2.5621 5.5621 2 8 2Z',
   backTransform: 'rotate(12 9 7)',
-  front: 'M5 4.5H7C9.4379 4.5 10 5.0621 10 7.5V11.5C10 13.9379 9.4379 14.5 7 14.5H5C2.5621 14.5 2 13.9379 2 11.5V7.5C2 5.0621 2.5621 4.5 5 4.5Z',
+  front: 'M5.0313 4.625H6.9688C9.3305 4.625 9.875 5.173 9.875 7.55V11.45C9.875 13.827 9.3305 14.375 6.9688 14.375H5.0313C2.6695 14.375 2.125 13.827 2.125 11.45V7.55C2.125 5.173 2.6695 4.625 5.0313 4.625Z',
 };
 
 // Image placeholder: a rounded frame, a hill swooping to its bottom edge, a sun.
 export const ICON_IMAGE = [
-  'M6.25 2H9.75C13.2688 2 14 2.7312 14 6.25V9.75C14 13.2688 13.2688 14 9.75 14H6.25C2.7312 14 2 13.2688 2 9.75V6.25C2 2.7312 2.7312 2 6.25 2Z',
-  'M2 10.25C5 8.5 8.25 9.5 10.75 14',
-  'M8.75 6a1.25 1.25 0 1 0 2.5 0a1.25 1.25 0 1 0 -2.5 0Z',
+  'M6.375 2.125H9.875C13.2103 2.125 13.875 2.7897 13.875 6.125V9.6832C13.875 13.1538 13.2103 13.875 9.875 13.875H6.375C2.8562 13.875 2.125 13.1538 2.125 9.6832V6.125C2.125 2.7897 2.8562 2.125 6.375 2.125Z',
+  'M2.125 10.1764C5.125 8.4107 8.375 9.4367 10.875 13.875',
+  'M8.875 5.875C8.875 6.5654 9.4346 7.125 10.125 7.125C10.8154 7.125 11.375 6.5654 11.375 5.875C11.375 5.1846 10.8154 4.625 10.125 4.625C9.4346 4.625 8.875 5.1846 8.875 5.875Z',
 ];
 
 // Upload: an 8-tall arrow rising out of a 10 by 4 tray.
 export const ICON_UPLOAD = [
-  'M8 10.5V2.5M5 5.5L8 2.5L11 5.5',
-  'M3 9.5V10.5C3 12.9379 3.5621 13.5 6 13.5H10C12.4379 13.5 13 12.9379 13 10.5V9.5',
+  'M7.875 10.375V2.375M5.025 5.375L7.875 2.375L10.875 5.375',
+  'M3.125 9.375V10.375C3.125 12.8129 3.659 13.375 5.975 13.375H9.875C12.3129 13.375 12.875 12.8129 12.875 10.375V9.375',
 ];
 
 // The closed panel: three slider bars (0.75 thick, round ends) each stopping on a
@@ -102,8 +122,8 @@ export const ICON_PANEL = {
 // Save changes (apply to source), static: a page with an arrow writing into it.
 // The live button uses save-icon.ts, which poses the same mark.
 export const ICON_APPLY_SOURCE = [
-  'M13 6V11C13 13.4379 12.4379 14 10 14H6C3.5621 14 3 13.4379 3 11V5C3 2.5621 3.5621 2 6 2H9L13 6Z',
-  'M9 2V4C9 5.6253 9.3747 6 11 6H13',
-  'M8 7.667V11.333',
-  'M6.333 9.667L8 11.333L9.667 9.667',
+  'M12.875 6.125V10.9688C12.875 13.3305 12.3129 13.875 9.875 13.875H5.975C3.659 13.875 3.125 13.3305 3.125 10.9688V5.125C3.125 2.6871 3.659 2.125 5.975 2.125H8.875Z',
+  'M8.875 2.125V4.125C8.875 5.7503 9.2497 6.125 10.875 6.125H12.875',
+  'M7.875 7.7399V11.2913',
+  'M6.2914 9.6774L7.875 11.2913L9.542 9.6774',
 ];

@@ -3,16 +3,9 @@ import { applyDropdownPosition, getDialKitPortalRoot, getDropdownPosition, obser
 import { startPointerGesture, type StopGesture } from './pointer-gesture';
 import { handleSegmentKey } from './control-keyboard';
 import { eventWithin, getActiveElement, onFocusOutside } from './dom-root';
+import { element } from './vanilla/dom';
 
 export type ColorControlProps = { label: string; value: string; onChange: (value: string) => void };
-
-function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  el.className = className;
-  if (text) el.textContent = text;
-  if (el instanceof HTMLButtonElement) el.type = 'button';
-  return el;
-}
 
 /** One interaction/rendering implementation shared by the four framework adapters. */
 export function mountColorControl(host: HTMLElement, initial: ColorControlProps, presentation: 'popover' | 'inline' = 'popover') {

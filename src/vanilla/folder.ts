@@ -2,7 +2,7 @@ import { activateOnKey } from '../control-keyboard';
 import { createPanelSectionTransition, observePanelHeader } from '../panel-size';
 import { COLLAPSED_PANEL_SIZE, PANEL_WIDTH } from '../panel-drag';
 import { startPointerGesture, type StopGesture } from '../pointer-gesture';
-import { ICON_CLOSE, ICON_CHEVRON, ICON_PANEL, ICON_STROKE, ICON_VIEWBOX } from '../icons';
+import { ICON_CLOSE, ICON_CHEVRON, ICON_PANEL, iconStroke } from '../icons';
 import { element, icon, placeNode, svg } from './dom';
 import { createSpringValue } from './animation';
 import { springFromRest } from './springs';
@@ -65,7 +65,7 @@ export function mountFolder(host: HTMLElement, initial: FolderProps, adopt: Fold
     top.setAttribute('role', 'button');
     top.tabIndex = 0;
   }
-  const glyph = isRoot ? svg('svg', { class: 'dialkit-glyph dialkit-panel-icon', viewBox: ICON_VIEWBOX, fill: 'none', 'aria-hidden': 'true' }) : icon(ICON_CHEVRON, 'dialkit-folder-icon');
+  const glyph = icon(isRoot ? [] : ICON_CHEVRON, isRoot ? 'dialkit-panel-icon' : 'dialkit-folder-icon');
   if (!inline)
     top.append(glyph);
   const toolbar = element('div', isRoot ? 'dialkit-panel-toolbar' : 'dialkit-panel-section-toolbar');
@@ -131,13 +131,11 @@ export function mountFolder(host: HTMLElement, initial: FolderProps, adopt: Fold
   }, PRESS_SPRING, 0.001);
 
   const drawPanelIcon = () => {
-    if (open)
-      glyph.replaceChildren(svg('path', { d: ICON_CLOSE, stroke: 'currentColor', 'stroke-width': ICON_STROKE, 'stroke-linecap': 'round' }));
-    else
-      glyph.replaceChildren(
-        svg('path', { d: ICON_PANEL.path, fill: 'currentColor' }),
-        ...ICON_PANEL.circles.map(circle => svg('circle', { ...circle, fill: 'currentColor', stroke: 'currentColor', 'stroke-width': 1.25 })),
-      );
+    // Open: the close icon. Closed: the panel, its tracks filled and its knobs filled and stroked.
+    glyph.setAttribute('stroke-width', String(iconStroke(open ? ICON_CLOSE : [])));
+    glyph.replaceChildren(...(open
+      ? [svg('path', { d: ICON_CLOSE })]
+      : [svg('path', { d: ICON_PANEL.path, fill: 'currentColor', stroke: 'none' }), ...ICON_PANEL.circles.map(circle => svg('circle', { ...circle, fill: 'currentColor' }))]));
   };
 
   let sectionTransition: ReturnType<typeof createPanelSectionTransition> | undefined;

@@ -1,6 +1,7 @@
 import type { EasingConfig } from './store/DialStore';
 import { easingGuideEnd, easingHandleFromKey, fitEasingGraph, moveEasingHandle, normalizeEase, type BezierPoints, type GraphPoint } from './easing-geometry';
 import { startPointerGesture, type StopGesture } from './pointer-gesture';
+import { svg } from './vanilla/dom';
 
 export interface EasingVisualizationProps {
   easing: EasingConfig;
@@ -23,12 +24,10 @@ export function mountEasingVisualization(host: HTMLElement, initial: EasingVisua
   const root = document.createElement('div');
   root.className = 'dialkit-easing-viz';
   root.setAttribute('aria-label', 'Bézier easing curve');
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('aria-hidden', 'true');
+  const plot = svg('svg', { 'aria-hidden': 'true' });
   const shape = <K extends keyof SVGElementTagNameMap>(tag: K, className: string) => {
-    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
-    node.setAttribute('class', className);
-    svg.append(node);
+    const node = svg(tag, { class: className });
+    plot.append(node);
     return node;
   };
   const reference = shape('line', 'dialkit-easing-reference');
@@ -39,7 +38,7 @@ export function mountEasingVisualization(host: HTMLElement, initial: EasingVisua
   help.className = 'dialkit-easing-instructions';
   help.id = `dialkit-easing-help-${++nextId}`;
   help.textContent = 'Drag to adjust X from 0 to 1 and Y from -1 to 2. Arrow keys adjust by 0.01. Shift adjusts by 0.1. Escape cancels a drag.';
-  root.append(svg, help);
+  root.append(plot, help);
   const handles = ([0, 1] as const).map(handle => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -96,7 +95,7 @@ export function mountEasingVisualization(host: HTMLElement, initial: EasingVisua
     if (key === drawn) return;
     drawn = key;
     const graph = fitEasingGraph(value, width, height);
-    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    plot.setAttribute('viewBox', `0 0 ${width} ${height}`);
     line(reference, graph.start, graph.end);
     [graph.start, graph.end].forEach((point, index) => {
       line(tangents[index], point, easingGuideEnd(point, graph.handles[index]));

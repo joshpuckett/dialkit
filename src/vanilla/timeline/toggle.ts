@@ -1,8 +1,8 @@
 // The toolbar button that shows and hides the dock.
 
-import { ICON_STROKE, ICON_TIMELINE, ICON_VIEWBOX } from '../../icons';
+import { ICON_TIMELINE } from '../../icons';
 import { TimelineUiStore } from '../../store/TimelineUiStore';
-import { element, svg } from '../dom';
+import { element, icon } from '../dom';
 import { pressable } from './motion';
 
 /**
@@ -12,12 +12,9 @@ import { pressable } from './motion';
 function timelineIcon(): HTMLElement {
   const face = element('span', 'dialkit-icon-fill');
   // The solid face is the outline with its tray filled: same strokes, so the shape never changes.
-  const layer = (className: string, trayFill: string) => {
-    const node = svg('svg', { class: `dialkit-glyph ${className}`, viewBox: ICON_VIEWBOX, fill: 'none', stroke: 'currentColor', 'stroke-width': ICON_STROKE, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' });
-    node.append(svg('path', { d: ICON_TIMELINE.lines }), svg('path', { d: ICON_TIMELINE.tray, fill: trayFill }));
-    return node;
-  };
-  face.append(layer('dialkit-icon-line', 'none'), layer('dialkit-icon-solid', 'currentColor'));
+  const solid = icon([ICON_TIMELINE.lines, ICON_TIMELINE.tray], 'dialkit-icon-solid');
+  solid.lastElementChild?.setAttribute('fill', 'currentColor');
+  face.append(icon([ICON_TIMELINE.lines, ICON_TIMELINE.tray], 'dialkit-icon-line'), solid);
   return face;
 }
 

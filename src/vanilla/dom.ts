@@ -1,5 +1,5 @@
 import { getActiveElement } from '../dom-root';
-import { ICON_STROKE, ICON_VERSIONS, ICON_VIEWBOX } from '../icons';
+import { ICON_STROKE, ICON_VERSIONS, ICON_VIEWBOX, iconStroke } from '../icons';
 
 export interface Mounted<P> {
   /** Cheap and idempotent: call it on every framework render. */
@@ -22,9 +22,9 @@ export function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<
     node.setAttribute(key, String(value));
   return node;
 }
-/** An outlined icon: the 16-grid house style (icons.ts) unless another viewBox is given. Class dialkit-glyph gives it the one icon colour. */
-export function icon(paths: string | readonly string[], className = '', viewBox = ICON_VIEWBOX, strokeWidth = viewBox === ICON_VIEWBOX ? ICON_STROKE : 2) {
-  const node = svg('svg', { class: className ? `dialkit-glyph ${className}` : 'dialkit-glyph', viewBox, fill: 'none', stroke: 'currentColor', 'stroke-width': strokeWidth, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' });
+/** An outlined icon in the 16-grid house style (icons.ts), drawn at 16px. Class dialkit-glyph gives it the one icon colour. */
+export function icon(paths: string | readonly string[], className = '') {
+  const node = svg('svg', { class: className ? `dialkit-glyph ${className}` : 'dialkit-glyph', viewBox: ICON_VIEWBOX, fill: 'none', stroke: 'currentColor', 'stroke-width': iconStroke(paths), 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' });
   for (const d of typeof paths === 'string' ? [paths] : paths)
     node.append(svg('path', { d }));
   return node;

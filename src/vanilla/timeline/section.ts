@@ -84,12 +84,7 @@ function setFlag(node: HTMLElement, name: string, on: boolean) {
   else delete node.dataset[name];
 }
 
-/** The house chevron. The group toggle draws it at 10px, so it passes a heavier stroke to still land near 1px. */
-function chevron(strokeWidth?: number) {
-  const node = icon(ICON_CHEVRON);
-  if (strokeWidth) node.setAttribute('stroke-width', String(strokeWidth));
-  return node;
-}
+
 
 function controlAt(panelId: string, path: string): ControlMeta | null {
   const panel = DialStore.getPanel(panelId);
@@ -203,7 +198,7 @@ export function mountTimelineSection(dock: HTMLElement, initial: TimelineMeta, d
   });
   const sourceActions = mountSourceActions(sourceActionsHost, sourceActionsProps());
   const collapse = element('button', 'dialkit-timeline-chevron');
-  collapse.append(chevron());
+  collapse.append(icon(ICON_CHEVRON));
   collapse.addEventListener('click', () => setOpen(!open));
   actions.append(collapse);
   header.append(identity, overview, actions);
@@ -484,7 +479,7 @@ export function mountTimelineSection(dock: HTMLElement, initial: TimelineMeta, d
         if (next.disclosure) {
           if (!toggle) {
             toggle = element('button', 'dialkit-timeline-group-toggle');
-            toggle.append(chevron(1.667));
+            toggle.append(icon(ICON_CHEVRON));
             toggle.addEventListener('click', (event) => {
               event.stopPropagation();
               if (model?.group) toggleGroup(model.group);

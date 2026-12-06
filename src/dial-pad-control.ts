@@ -1,6 +1,7 @@
 import { PAD_GRID_DIVISIONS, normalizePadValue, padGridIntersection, padValueFromKey, padValueFromPoint, resolvePadAxis, snapPadAxis, type DialPadConfig, type DialPadValue } from './dial-pad';
 import { getActiveElement } from './dom-root';
 import { startPointerGesture, type StopGesture } from './pointer-gesture';
+import { element } from './vanilla/dom';
 
 export type DialPadProps = Omit<DialPadConfig, 'type'> & {
   label: string;
@@ -9,13 +10,6 @@ export type DialPadProps = Omit<DialPadConfig, 'type'> & {
 };
 
 let nextId = 0;
-
-function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  el.className = className;
-  if (text) el.textContent = text;
-  return el;
-}
 
 function sameAxis(a: DialPadProps['x'], b: DialPadProps['x']): boolean {
   return a === b || (!!a && !!b && a.length === b.length && a.every((part, index) => part === b[index]));
