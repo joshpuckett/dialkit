@@ -335,6 +335,17 @@ async function check(framework) {
       await page.mouse.move(bounds.x + 32, bounds.y + 12 + dy, { steps: 4 });
       const moved = await handle.boundingBox();
       assert.ok(Math.abs(moved.y - bounds.y - dy) < 1, 'Overshoot handle must follow the pointer');
+      await curve.evaluate(graph => {
+        const fields = graph.parentElement;
+        const bottom = fields.lastElementChild.querySelector('.dialkit-slider') ?? fields.lastElementChild;
+        const radius = getComputedStyle(fields).borderTopLeftRadius;
+        const topStyle = getComputedStyle(graph);
+        const bottomStyle = getComputedStyle(bottom);
+        if (getComputedStyle(fields).overflow !== 'visible' || topStyle.overflow !== 'visible' ||
+            radius === '0px' || topStyle.borderTopLeftRadius !== radius || topStyle.borderTopRightRadius !== radius ||
+            bottomStyle.borderBottomLeftRadius !== radius || bottomStyle.borderBottomRightRadius !== radius)
+          throw new Error('Dragging must preserve rounded corners without clipping the tangent');
+      });
       assert.notDeepEqual((await values()).transition.ease, initial.transition.ease);
       await page.keyboard.press('Escape');
       await page.mouse.up();

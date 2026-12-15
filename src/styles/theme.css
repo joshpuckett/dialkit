@@ -4805,6 +4805,18 @@ svg.dialkit-glyph {
   overflow: visible;
 }
 
+/* While the tangent can escape, round the painted surfaces themselves.
+   In timeline clips the Ease row can be last instead of Duration. */
+.dialkit-root .dialkit-transition-fields:has(.dialkit-easing-handle[data-dragging]) {
+  > .dialkit-easing-viz {
+    border-radius: var(--dial-radius) var(--dial-radius) 0 0;
+  }
+  > .dialkit-labeled-control:last-child,
+  > .dialkit-slider-wrapper:last-child > .dialkit-slider {
+    border-radius: 0 0 var(--dial-radius) var(--dial-radius);
+  }
+}
+
 /* Make the smaller controls share the same edges and value alignments. */
 .dialkit-panel-controls .dialkit-anchor-row .dialkit-value-number,
 .dialkit-panel-controls .dialkit-pad:has([aria-label="Position X"]) .dialkit-pad-caption {
