@@ -32,6 +32,69 @@ When a tuple omits its step, DialKit uses `0.01` for ranges up to 1, `0.1` up to
 
 Click or drag to adjust a slider. Focus it and press Enter to type a value, or hover over its number briefly and click. Values are clamped to the range.
 
+### Ranges, angles and vectors
+
+```ts
+const config = {
+  fade: { type: "range", default: [20, 80], min: 0, max: 100, step: 1, unit: "%" },
+  tilt: { type: "angle", default: 35 },
+  scale2D: { type: "vector", default: [1, 1], min: 0, max: 3, linked: true },
+  scale3D: { type: "vector", default: [1, 1, 1], min: 0, max: 3, linked: true },
+  rotation: { type: "vector", default: [0, 30, 0], min: -180, max: 180, step: 1, unit: "°" },
+  light: {
+    type: "vector", default: [135, 16], labels: ["∠", "D"],
+    min: [0, 0], max: [360, 64], step: [1, 0.5], unit: ["°", "px"]
+  },
+  origin: { type: "anchor", default: "top right" }
+} satisfies DialConfig;
+```
+
+- `range` returns a sorted `[start, end]` pair. Drag either edge or move the whole band. The default spans the bounds, which start at 0 and 100. The default step is 1, or 0.01 for spans of 1 or less.
+- `angle` returns degrees from 0 up to 360, wrapping in either direction. Turn the knob, hold Shift for 15° increments, or scrub the number. The default step is 1°.
+- `vector` returns a numeric tuple with the same length as `default`. Two values give `[x, y]`, three give `[x, y, z]`, and four give `[x, y, z, w]`. Supply the full tuple when updating it in code.
+  - Use `labels` to rename axes. Each of `min`, `max`, `unit` and `step` accepts one setting or an array in axis order. The default range is −1,000,000 to 1,000,000 with step 0.01.
+  - Click a coordinate to type or drag horizontally to scrub. Set `linked: true` to start linked or `linked: false` to start independent. Omit `linked` to hide the button. Linked edits preserve proportions or apply a shared offset when the edited axis starts at zero.
+- `anchor` selects from a 3×3 grid. Click a point or drag across the grid for a live preview. Press Escape while dragging to restore the starting point. Values are `"center"`, `"top"`, `"right"`, `"bottom"`, `"left"` and the four corners, e.g. `"bottom left"`. Use it for CSS `transformOrigin` or `objectPosition`. Use `pad` for a continuous XY surface.
+
+### Bezier paths
+
+Use a `path` control to draw an open Bézier curve. The same configuration works in React, Vue, Svelte, Solid, Lit and vanilla JavaScript.
+
+```ts
+const config = {
+  trail: {
+    type: "path",
+    width: 270, height: 134,
+    default: "M 16 102 C 100 102 157 30 254 30"
+  }
+} satisfies DialConfig;
+```
+
+The value is a string you can pass to an SVG path's `d` attribute or to `new Path2D(values.trail)`. Use a matching SVG `viewBox`, such as `0 0 270 134`. The optional `width` and `height` define the coordinate system. They default to 270 and 134. Omitting `default` creates a smooth starting curve.
+
+To edit directly on the artwork, set `canvas` to a CSS selector for a positioned HTML container, such as `{ type: 'path', canvas: '#stage', width: 640, height: 360 }`. Put the canvas or SVG inside that container. The overlay fills it, so use a matching coordinate space and aspect ratio. **Edit** shows the handles and **Draw** lets you sketch a replacement. Click the selected tool again or press Escape to dismiss the overlay. During a drag, Escape cancels the gesture first. The optional CSS properties `--dial-path-ink` and `--dial-path-handle` control contrast. Omit `canvas` for an inline editor.
+
+- **Draw** a freehand stroke. On release, DialKit fits cubic segments and returns to Edit.
+- **Edit** by dragging square anchors or round tangent handles. Hold Alt to adjust one tangent independently. Click the curve to insert an anchor. Double-click an anchor to remove it.
+- **Keyboard** controls include arrows to move a focused point, Shift for larger steps, Enter to insert an anchor, and Delete to remove one. Escape cancels a drag.
+
+The supported SVG subset is one absolute `M` coordinate pair followed by one or more absolute cubic `C` segments. Repeated cubic coordinate sets can share a command. Relative commands, lines, arcs and closed paths are unsupported. Invalid writes leave the current path unchanged.
+
+### Progress and numeric controls
+
+```ts
+const config = {
+  travel: { type: "progress", default: 0.4, duration: 2, loop: false },
+  pattern: { type: "seed", default: 42 },
+  count: { type: "stepper", default: 4, min: 1, max: 12 },
+  playhead: { type: "monitor", read: () => player.currentTime, min: 0, max: 4, decimals: 2, unit: "s" }
+} satisfies DialConfig;
+```
+
+- `progress` displays a percentage slider and a play/pause button. Its value runs from 0 to 1. `duration` is in seconds and defaults to 1. Playback starts at the current value, restarts from the end, and can loop.
+- `seed` rolls a different integer between `min` and `max` inclusive, by default 0–999999. Feed that seed to your own generator. `stepper` uses integer bounds and steps, by default 0–10 in steps of 1. Double-click a numeric field or press Enter to type.
+- `monitor` samples `read()` while visible, every 50 ms by default. Set `interval` in milliseconds (minimum 16), `decimals` and `unit` to customize the readout. Omit bounds to fit the last 60 samples. Samples stay in the row and never enter values, presets, or saved defaults.
+
 ### Text and selects
 
 ```ts
@@ -63,11 +126,25 @@ import type { DialConfig } from "dialkit";
 const config = {
   accent: "#a78bfa",
   highlight: "oklch(0.7 0.2 145 / 0.8)",
-  background: { type: "color", default: "color(display-p3 1 0.35 0.15)" },
+  cover: "linear-gradient(130deg, #283568, #da6979 55%, #ffce82)",
+  glow: "radial-gradient(circle at 30% 60%, #ffce82, transparent)",
+  sweep: "conic-gradient(from 45deg, #283568, #ffce82, #283568)",
+  ink: { type: "color", default: "color(display-p3 1 0.35 0.15)", allowGradient: false },
 } satisfies DialConfig;
 ```
 
-Hex, RGB, HSL, OKLCH, and Display P3 strings are detected automatically. Hex accepts 3, 4, 6, or 8 digits. Use an explicit color config for `transparent`.
+DialKit recognizes hex, RGB, HSL, OKLCH, Display P3, and supported CSS gradients as fills. Hex accepts 3, 4, 6, or 8 digits. An explicit `{ type: "color", default: ... }` accepts the same values plus `transparent`. Use the returned CSS string as a `background`. Set `allowGradient: false` for solid-only properties like text color.
+
+| Fill | CSS output | Controls |
+| --- | --- | --- |
+| Solid | CSS color | Uses the selected stop when switching from a gradient |
+| Linear | `linear-gradient()` | Turn the angle knob to set the direction |
+| Radial | `radial-gradient()` | Move the center with the X and Y fields |
+| Angular | `conic-gradient()` | Move the center and turn the knob to set the starting angle |
+
+Choosing a gradient from a solid color creates a fade to transparency. Switch modes while the picker is open to keep your stops, angle and center. Select a stop to edit its color and opacity, then drag it or use the arrow keys to reposition it. Click the ramp or **+** to insert a stop. Delete removes the selected stop while keeping at least two. Hold Shift while dragging the angle knob to snap to 15° increments.
+
+Paste a whole gradient into the row's value field or the picker. Use absolute colors with optional ascending positions from 0% to 100%. Angular gradients also accept stop angles. Linear gradients accept angles or cardinal directions such as `to right`. Radial gradients accept `circle` or `ellipse`. Radial and angular centers default to `50% 50%` and accept percentages or position keywords. The earlier `type: "gradient"` declaration still opens this picker.
 
 The picker offers Hex, OKLCH, and Display P3 output, with hue and opacity controls. Converting to a smaller gamut reduces chroma while preserving lightness and hue. RGB and HSL text is accepted as entered; subsequent picker edits use hex. Named colors, CSS variables, relative colors, and `calc()` expressions are not parsed.
 
@@ -170,6 +247,8 @@ Use `useDialKitController` in React and Vue, `createDialKitController` in Solid,
 | `setOpen(open)` | Open or close this panel; opening also reveals its containing root |
 | `getOpen()` | Read open state; `undefined` means the root default has not been initialized |
 
+Treat snapshots from `getValues()` as read-only. Successive snapshots can share unchanged folders. Use `setValue` or `setValues` to make edits.
+
 Programmatic edits update the active preset, or the base values when V1 is selected. Values follow the same rules as the controls: sliders clamp to their range and snap to their step, and a value of the wrong type is ignored with a console warning. Configs are plain data, and a change is detected when a new config object serializes differently, so pass a new object rather than mutating one in place. When a default changes, values still at the old default take the new one and tuned values are kept; this applies to hot updates, `updateConfig`, and persisted values loaded after a reload, though data saved before DialKit 2.3 keeps every value. Saved versions follow the same rule, so a version whose value equals the old default takes the new one. `setValues` does not trigger actions. Update an XY pad as a pair: `setValue("position", { x: 0.5, y: -0.25 })`.
 
 ### Vanilla lifecycle
@@ -206,11 +285,20 @@ const values = useDialKit("Card", { radius: [24, 0, 64] }, {
 
 `storage` defaults to `"localStorage"`; `presets` defaults to `true`. With `presets: false`, only values are persisted. Open state is retained in memory for stable IDs but is never written to storage.
 
-**New version** saves and selects a new version. Edits made since selecting the current version go with the new one, and the current version keeps what it had; if you switch away instead, it keeps the edits. Selecting **V1** restores the editable base values. Hover a thumbnail to delete it; deleting the selected version returns to V1. Version names are unique, so a name already in use gets a number added. [Save changes](#save-changes) writes the selected version's values into your code, and **Copy prompt** places them on the clipboard with a configuration-update instruction. The root's `versions` option, including `versions="menu"`, is deprecated and ignored: panels always show the version gallery.
+**New version** saves and selects a new version. Edits made since selecting the current version go with the new one, and the current version keeps what it had; if you switch away instead, it keeps the edits. Selecting **V1** restores the editable base values. Hover a thumbnail and click × to delete it. Deleting the selected version selects the previous version in the strip. Deleting any other version keeps the current selection and edits. Version names are unique, so a name already in use gets a number added. [Save changes](#save-changes) writes the selected version's values into your code, and **Copy prompt** places them on the clipboard with a configuration-update instruction. The root's `versions` option, including `versions="menu"`, is deprecated and ignored: panels always show the version gallery.
 
 For custom preset interfaces, use `DialStore.savePreset`, `loadPreset`, `deletePreset`, `renamePreset`, `getPresets`, `getActivePresetId`, and `clearActivePreset`. `renamePreset(id, null, name)` renames V1. `hasEdits(id)` says whether the visible values differ from what the selected version holds, and `keepEdits(id)` makes them part of it.
 
+### Panel tools
+
+- Hover a folder or any row inside it for **Reset** and **Randomize**. Each action applies one batch to the folder and its nested controls. The panel header resets all groups. These buttons keep the current version selected. The controller's `resetValues()` returns to V1.
+- Use the lock beside a label to protect a value from gestures, keyboard shortcuts, randomization and the panel's reset buttons. You can also lock individual transition fields. An explicit controller update or version switch can still change a locked value. Locks last while the panel is mounted.
+- Randomization follows the configured ranges and steps. It skips actions, freeform text, images, monitors, paths, transitions and progress playback.
+- The speed button cycles through 1×, 0.25× and 0.05×. It affects timelines and progress playback across the page without changing clip durations.
+
 ### Version thumbnails
+
+The strip starts with V1. Drag the strip to scroll through more versions. With a thumbnail focused, use the arrow keys, Home or End to move, Enter to select and F2 to rename. Double-clicking the thumbnail also starts a rename.
 
 Panels show versions as captured thumbnails with a **New version** button and a toggle for the all-versions grid. With `persist`, thumbnails are stored under `${key}:thumbnails` in the same storage; otherwise they last for the session. Elements with `data-dialkit-ignore` are left out of captures. Reduced motion skips the capture flight and the grid zoom.
 
@@ -329,7 +417,7 @@ When you remove DialKit, remove the helper too: delete `dialkit()` or `withDialK
 
 ### Toolbar
 
-With the helper, the panel toolbar shows a wide **Save changes** button and an icon-only **Copy prompt** button. The timeline dock keeps its version menu and shows both as icons. Without the helper, the panel shows a single **Copy prompt** button.
+With the helper, the panel shows **Save** and **Copy** together above the version strip. Without the helper, **Copy** takes the full row. The timeline dock has its own version menu.
 
 | Save reads | Meaning |
 | --- | --- |

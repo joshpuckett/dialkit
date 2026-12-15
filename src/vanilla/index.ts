@@ -20,6 +20,8 @@ export { mountImageControl, mountImageControl as ImageControl } from '../image-c
 export type { ImageControlProps } from '../image-control';
 export { mountDialPad, mountDialPad as DialPad } from '../dial-pad-control';
 export type { DialPadProps } from '../dial-pad-control';
+export { mountPathControl, mountPathControl as PathControl } from '../path-control';
+export type { PathControlProps } from '../path-control';
 export { mountEasingVisualization, mountEasingVisualization as EasingVisualization } from '../easing-control';
 export type { EasingVisualizationProps } from '../easing-control';
 export { mountShortcutListener } from './shortcuts';
@@ -36,3 +38,9 @@ export { subscribeShortcut } from './shortcuts';
 export type { ActiveShortcut } from './shortcuts';
 export { easingPresets } from '../easing-geometry';
 export type { Mounted } from './dom';
+
+export type {
+  RangeConfig, RangeValue, AngleConfig, VectorConfig, VectorValue, GradientConfig,
+  ProgressConfig, SeedConfig, StepperConfig, AnchorConfig, AnchorValue, MonitorConfig,
+  PathConfig, PathValue,
+} from '../store/DialStore';

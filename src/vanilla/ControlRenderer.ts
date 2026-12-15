@@ -1,7 +1,12 @@
 import { DialStore, type ControlMeta, type DialValue, type TransitionConfig } from '../store/DialStore';
+import { editedPaths, revisionOf } from '../store/changes';
+import { mountValueControl } from './value-control';
+import type { PanelTools } from './panel-tools';
+import { rejectLocked } from './locks';
 import { mountColorControl } from '../color-control';
 import { mountImageControl } from '../image-control';
 import { mountDialPad } from '../dial-pad-control';
+import { mountPathControl } from '../path-control';
 import type { DialPadValue } from '../dial-pad';
 import { mountFolder, mountSlider, mountTextControl, mountToggle } from './controls';
 import { mountSelectControl } from './menus';
@@ -57,10 +62,11 @@ function sameList(a: readonly unknown[] | undefined, b: readonly unknown[] | und
 function sameControl(a: ControlMeta, b: ControlMeta): boolean {
   if (a === b)
     return true;
-  return a.label === b.label && a.min === b.min && a.max === b.max && a.step === b.step
-    && a.placeholder === b.placeholder && a.defaultOpen === b.defaultOpen
+  return a.spec === b.spec && a.label === b.label && a.min === b.min && a.max === b.max && a.step === b.step
+    && a.placeholder === b.placeholder && a.defaultOpen === b.defaultOpen && a.allowGradient === b.allowGradient
     && sameList(a.options, b.options)
     && (a.pad === b.pad || JSON.stringify(a.pad) === JSON.stringify(b.pad))
+    && a.pathConfig === b.pathConfig
     && (a.shortcut === b.shortcut || (!!a.shortcut && !!b.shortcut && a.shortcut.key === b.shortcut.key
       && a.shortcut.modifier === b.shortcut.modifier && a.shortcut.mode === b.shortcut.mode && a.shortcut.interaction === b.shortcut.interaction));
 }
@@ -75,7 +81,12 @@ function sameDuration(a: ControlRendererProps['transitionDuration'], b: ControlR
  * focus, folder state and gesture.
  */
 export function mountControlRenderer(host: HTMLElement, initial: ControlRendererProps): Mounted<ControlRendererProps> {
+  return renderControls(host, initial);
+}
+
+export function renderControls(host: HTMLElement, initial: ControlRendererProps, tools?: PanelTools): Mounted<ControlRendererProps> {
   let props = initial;
+  let revision = revisionOf(props.values);
   let active: ActiveShortcut = null;
   // Keep controls as direct children: folder spacing depends on this DOM structure.
   const root: Level = { host, items: [] };
@@ -87,15 +98,25 @@ export function mountControlRenderer(host: HTMLElement, initial: ControlRenderer
 
   function leaf<P>(target: HTMLElement, control: ControlMeta, factory: (host: HTMLElement, props: P) => Mounted<P>, toProps: (item: Item, change: (value: DialValue) => void) => P): Item {
     const item = { key: keyOf(control), control, value: props.values[control.path] } as Item;
-    const change = (value: DialValue) => DialStore.updateValue(props.panelId, item.control.path, value);
+    const change = (value: DialValue) => {
+      if (!tools || !rejectLocked(props.panelId, item.control.path))
+        DialStore.updateValue(props.panelId, item.control.path, value);
+    };
     const mark = target.lastChild;
-    const instance = factory(target, toProps(item, change));
+    // The wrapper is the keyed row, including any auxiliary file inputs.
+    // A transition already has a folder header for its own lock.
+    const wrapper = tools && control.type !== 'transition' ? element('div', 'dialkit-lock-row') : null;
+    if (wrapper) target.append(wrapper);
+    const instance = factory(wrapper ?? target, toProps(item, change));
     if (target.lastChild === mark)
       target.append(document.createComment(''));
     item.first = mark ? mark.nextSibling! : target.firstChild!;
     item.last = target.lastChild!;
     item.push = () => instance.update(toProps(item, change));
-    item.destroy = () => instance.destroy();
+    item.destroy = () => {
+      instance.destroy();
+      wrapper?.remove();
+    };
     return item;
   }
 
@@ -124,11 +145,20 @@ export function mountControlRenderer(host: HTMLElement, initial: ControlRenderer
       case 'select':
         return leaf(target, control, mountSelectControl, ({ control: c, value }, onChange) => ({ label: c.label, value: value as string, options: c.options ?? [], onChange }));
       case 'color':
-        return leaf(target, control, mountColorControl, ({ control: c, value }, onChange) => ({ label: c.label, value: value as string, onChange }));
+        return leaf(target, control, mountColorControl, ({ control: c, value }, onChange) => ({ label: c.label, value: value as string, allowGradient: c.allowGradient, onChange }));
       case 'image':
         return leaf(target, control, mountImageControl, ({ control: c, value }, onChange) => ({ label: c.label, value: value as string, options: c.options, onChange }));
+      case 'range': case 'angle': case 'vector': case 'seed': case 'stepper':
+      case 'progress': case 'anchor': case 'monitor':
+        return leaf(target, control, mountValueControl, ({ control: c, value }, onChange) => ({
+          label: c.label, spec: c.spec!, value, onChange,
+        }));
       case 'pad':
         return leaf(target, control, mountDialPad, ({ control: c, value }, onChange) => ({ ...c.pad, label: c.label, value: value as DialPadValue, onChange }));
+      case 'path':
+        return leaf(target, control, mountPathControl, ({ control: c, value }, onChange) => ({
+          label: c.label, spec: c.pathConfig ?? { type: 'path' }, value: value as string, onChange,
+        }));
       case 'transition':
         return leaf(target, control, mountTransitionControl, ({ control: c, value }, onChange) => ({ panelId: props.panelId, path: c.path, label: c.label, value: value as TransitionConfig, durationControl: props.transitionDuration, onChange }));
       case 'action': {
@@ -233,6 +263,7 @@ export function mountControlRenderer(host: HTMLElement, initial: ControlRenderer
       }
     };
     walk(root);
+    tools?.index(root.items);
   }
 
   function clear() {
@@ -240,6 +271,14 @@ export function mountControlRenderer(host: HTMLElement, initial: ControlRenderer
     root.items = [];
     leaves = [];
     byPath = new Map();
+  }
+
+  function refreshValue(item: Item) {
+    const value = props.values[item.control.path];
+    if (value !== item.value) {
+      item.value = value;
+      item.push();
+    }
   }
 
   const stopShortcut = subscribeShortcut(next => {
@@ -256,8 +295,10 @@ export function mountControlRenderer(host: HTMLElement, initial: ControlRenderer
   return {
     update(next) {
       const previous = props;
+      const before = revision;
       props = next;
-      if (next === previous)
+      revision = revisionOf(next.values);
+      if (next === previous && revision === before)
         return;
       if (next.panelId !== previous.panelId) {
         // Another panel: its controls only look like this one's.
@@ -273,14 +314,15 @@ export function mountControlRenderer(host: HTMLElement, initial: ControlRenderer
         reconcile(root, next.controls);
         index();
       }
-      else if (next.values !== previous.values) {
-        for (const item of leaves) {
-          const value = next.values[item.control.path];
-          if (value !== item.value) {
-            item.value = value;
-            item.push();
+      else if (revision !== before) {
+        const paths = editedPaths(before, revision);
+        if (paths && byPath.size === leaves.length) {
+          for (const path of paths) {
+            const item = byPath.get(path);
+            if (item) refreshValue(item);
           }
-        }
+        } else leaves.forEach(refreshValue);
+        tools?.update(paths);
       }
       if (durationChanged) {
         for (const item of leaves) {

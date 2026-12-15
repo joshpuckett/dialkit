@@ -6,19 +6,39 @@ Thanks for contributing.
 
 1. Fork and clone the repo.
 2. Install dependencies with `npm i`.
-3. Run `npm run typecheck` and `npm run build` before opening a PR.
+3. Run `npm test`, `npm run typecheck` and `npm run build` before opening a PR.
 
-## Toolbar browser checks
+## Runtime performance
 
-After `npm run build`, run `node scripts/build-toolbar-fixtures.mjs` and serve `.toolbar-fixtures` on port 3011 (for example, `python3 -m http.server 3011 --directory .toolbar-fixtures`). The fixtures cover panels and timelines in all five frameworks; append `?theme=dark` to inspect dark mode.
+`npm test` checks the store, bindings and timeline without a browser. After a build, use `node scripts/benchmark-browser.mjs` for mounted controls and timelines. See the [runtime audit](docs/runtime-audit.md) for the comparison method, measured costs and invariants.
 
-With Playwright and Chrome installed, run `node scripts/test-toolbar-browser.mjs` to check version creation, selection, deletion, numbering, and keyboard focus. `DIALKIT_PLAYWRIGHT` can point to an existing Playwright installation, and `DIALKIT_FIXTURE_URL` overrides the server URL.
+## Browser checks
 
-Run `node scripts/test-timeline-zoom-browser.mjs` to check Cmd/Ctrl-scroll zoom on the timeline dock in all five frameworks: it zooms around the pointer, blocks page scrolling, and leaves Shift-scroll panning working.
+These checks use the built package. Install Playwright, Chrome and Playwright’s WebKit browser. Set `DIALKIT_PLAYWRIGHT` to Playwright’s `index.mjs` path if it lives outside the project.
 
-Run `node scripts/test-versions-browser.mjs` to check the version gallery (capture flash, thumbnails, rename, and the all-versions grid) in the plain-HTML bundle and, when the fixtures are served, all five frameworks.
+Build and serve the disposable test fixtures in one terminal.
 
-For sticky headers, run `node scripts/build-control-fixtures.mjs` and open `/control-fixtures/react.html?multiple&scroll` in the example app (or use `solid`, `vue`, `svelte`, or `vanilla`). Open the panel, then scroll through both sections: the root header stays visible, each section's title and toolbar pin below it, and the next section pushes the previous one away. Ordinary property folders scroll normally. Append `&inline` to check an embedded panel in the page's scroll area.
+```sh
+npm run build
+node scripts/build-control-fixtures.mjs
+node scripts/build-toolbar-fixtures.mjs
+python3 -m http.server 3011 --bind 127.0.0.1 --directory .toolbar-fixtures
+```
+
+Run the checks from the project root in another terminal.
+
+```sh
+node scripts/test-controls-browser.mjs
+DIALKIT_BROWSER=webkit node scripts/test-controls-browser.mjs
+node scripts/test-toolbar-browser.mjs
+node scripts/test-timeline-zoom-browser.mjs
+node scripts/test-versions-browser.mjs
+node scripts/test-vanilla-browser.mjs
+```
+
+The six adapters exercise live edits, resets, version thumbnails, keyboard controls, the timeline and pointer-centered zoom. The plain JavaScript test also loads the standalone bundle from disk and checks shortcuts, persistence, locks and cleanup. Override the server URL with `DIALKIT_FIXTURE_URL`.
+
+For sticky headers, open [the multi-panel fixture](http://127.0.0.1:3011/control-fixtures/react.html?multiple&scroll). Scroll through both sections. The root header stays visible, each section’s title and toolbar pin below it, and the next section pushes the previous one away. Append `&inline` to test an embedded panel.
 
 Collapse the second section, scroll the first to its top, then collapse it. The version/copy toolbar should fold with the properties, and the visible panel should start shrinking on the same frame, even when its contents exceed the viewport. The bottom edge stays fixed by default; append `&position=top-right` to check that the top edge stays fixed instead. Controls remain opaque and the title rows remain visible, with no empty intermediate panel.
 
@@ -27,7 +47,6 @@ Also collapse both sections while scrolled down, reverse a collapse before it fi
 ## Project notes
 
 - `src/styles/theme.css` is copied to `dist/styles.css` during build via `tsup` `onSuccess`.
-- `example/photostack` imports `dialkit/styles.css`, which resolves to `dist/styles.css`.
 - `ButtonGroup` actions should remain vertically stacked.
 
 ## Pull request guidelines

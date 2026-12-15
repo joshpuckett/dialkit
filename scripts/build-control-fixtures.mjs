@@ -2,15 +2,43 @@
 import { build } from 'esbuild';
 import { solidPlugin } from 'esbuild-plugin-solid';
 import { compile, compileModule } from 'svelte/compiler';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-const out = resolve('example/public/control-fixtures');
+const out = resolve(process.env.DIALKIT_FIXTURE_DIR || '.toolbar-fixtures', 'control-fixtures');
 await mkdir(out, { recursive: true });
-const baseConfig = JSON.stringify({ transition: { type: 'easing', duration: 0.5, ease: [0.25, -0.6, 0.6, 1.6] }, run: { type: 'action' }, emptyChoice: { type: 'select', options: [] }, position: { type: 'pad', x: [0.25, -1, 1, 0.01], y: [-0.5, -1, 1, 0.01] }, cover: { type: 'image', options: [{ value: '/photos/one.avif', label: 'Photo 01' }, { value: '/photos/two.avif', label: 'Photo 02' }, { value: '/photos/three.avif', label: 'Photo 03' }, { value: '/photos/four.avif', label: 'Photo 04' }] }, uploadOnly: { type: 'image' }, accent: 'oklch(0.65 0.18 285 / 0.6)', choices: { type: 'select', options: Array.from({ length: 40 }, (_, i) => `Option ${i + 1}`) }, radius: [12, 0, 32], precise: [0.25, 0.05, 1.05, 0.1], title: { type: 'text', default: 'Example' }, notes: { type: 'text', default: 'Saved note.\nContinue here.', placeholder: 'Add some notes…' }, Details: { _collapsed: true, enabled: true, caption: { type: 'text', default: 'Example' }, firstAction: { type: 'action' }, secondAction: { type: 'action' } } });
+await copyFile('dist/styles.css', resolve(out, 'styles.css'));
+const photos = ['coral', 'blue', 'gold', 'teal'].map((fill, index) => ({
+  value: 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="${fill}"/></svg>`),
+  label: 'Photo 0' + (index + 1),
+}));
+const baseConfig = JSON.stringify({ transition: { type: 'easing', duration: 0.5, ease: [0.25, -0.6, 0.6, 1.6] }, run: { type: 'action' }, emptyChoice: { type: 'select', options: [] }, position: { type: 'pad', x: [0.25, -1, 1, 0.01], y: [-0.5, -1, 1, 0.01] }, cover: { type: 'image', options: photos }, uploadOnly: { type: 'image' }, accent: 'oklch(0.65 0.18 285 / 0.6)', choices: { type: 'select', options: Array.from({ length: 40 }, (_, i) => `Option ${i + 1}`) }, radius: [12, 0, 32], precise: [0.25, 0.05, 1.05, 0.1], title: { type: 'text', default: 'Example' }, notes: { type: 'text', default: 'Saved note.\nContinue here.', placeholder: 'Add some notes…' }, Details: { _collapsed: true, enabled: true, caption: { type: 'text', default: 'Example' }, firstAction: { type: 'action' }, secondAction: { type: 'action' } } });
 // Add enough rows to exercise sticky headers and the handoff between panels.
 const scrollConfig = `Object.fromEntries(Array.from({length:32},(_,i)=>['Test slider '+(i+1),[50,0,100]]))`;
-const config = `({...${baseConfig}, ...(new URLSearchParams(location.search).has('scroll') ? ${scrollConfig} : {})})`;
+const valueConfig = `{
+  fade: {type:'range',default:[20,80]}, tilt:{type:'angle'}, size:{type:'vector',default:[1,1],linked:true},
+  fill:'linear-gradient(90deg, #2b3a67, #ffcf8b)', travel:{type:'progress'}, pattern:{type:'seed'}, count:{type:'stepper'},
+  origin:{type:'anchor'}, meter:{type:'monitor',read:()=>60},
+  'motion.v3':{
+    jump:{type:'path',canvas:'#jump-area',width:540,height:268},
+    route:{type:'path',default:'M 16 102 C 100 102 157 30 254 30'},
+    'offset.xyz':{type:'vector',default:[0,3,6],step:3},turn:{type:'angle',step:7},
+    inset:{type:'vector',default:[1,2,3,4],labels:['T','R','B','L'],step:1},
+    sequence:{type:'seed',default:Number.MAX_SAFE_INTEGER-1,max:Number.MAX_SAFE_INTEGER}
+  }
+}`;
+const config = `({...(new URLSearchParams(location.search).has('values') ? ${valueConfig} : {}), ...${baseConfig}, ...(new URLSearchParams(location.search).has('scroll') ? ${scrollConfig} : {})})`;
 const sources = {
+  lit: `import {LitElement,html} from 'lit'; import {DialKitController,createDialRoot} from 'dialkit/lit';
+    class Fixture extends LitElement {
+      kit=new DialKitController(this,'Lit',${config},{id:'fixture',defaultCollapsed:true});
+      createRenderRoot(){return this}
+      render(){return html\`<button @click=\${()=>this.kit.setOpen(true)}>Open panel</button>
+        <button @click=\${()=>this.kit.resetValues()}>Reset values</button>
+        <output aria-label="Values">\${JSON.stringify(this.kit.values)}</output>\`}
+    }
+    customElements.define('lit-fixture',Fixture);
+    document.getElementById('app').append(document.createElement('lit-fixture'));
+    createDialRoot({theme:'dark'});`,
   vanilla: `import {createDialKit,createDialRoot} from 'dialkit/vanilla';
     const kit=createDialKit('Vanilla',${config},{id:'fixture',defaultCollapsed:true,onAction:action=>{document.querySelector('[data-action]').textContent=action},shortcuts:{radius:{key:'r'}}});
     const app=document.getElementById('app');
@@ -41,6 +69,6 @@ for (const [framework, original] of Object.entries(sources)) {
     ...(framework === 'solid' ? [solidPlugin()] : []),
     { name: 'svelte-fixture', setup(b) { b.onLoad({ filter: /\.svelte\.js$/ }, async args => ({ contents: compileModule(await readFile(args.path, 'utf8'), { filename: args.path, generate: 'client' }).js.code, loader: 'js' })); b.onLoad({ filter: /\.svelte$/ }, async args => ({ contents: compile(await readFile(args.path, 'utf8'), { filename: args.path, generate: 'client' }).js.code, loader: 'js' })); } },
   ] });
-  await writeFile(resolve(out, `${framework}.html`), `<!doctype html><html><head><meta charset="utf-8"><title>${framework} controls</title><link rel="stylesheet" href="/node_modules/dialkit/dist/styles.css"><style>*{box-sizing:border-box}body{margin:24px;background:#171717;color:#ddd;font:13px system-ui}#app>button{margin-right:8px}output{display:block;margin:16px 0;max-width:550px;overflow-wrap:anywhere}</style></head><body><output aria-label="Last action" data-action>None</output><div id="app"></div><script type="module" src="./${framework}.js"></script></body></html>`);
+  await writeFile(resolve(out, `${framework}.html`), `<!doctype html><html><head><meta charset="utf-8"><title>${framework} controls</title><link rel="stylesheet" href="./styles.css"><style>*{box-sizing:border-box}body{margin:24px;background:#171717;color:#ddd;font:13px system-ui}#app>button{margin-right:8px}output{display:block;margin:16px 0;max-width:550px;overflow-wrap:anywhere}</style></head><body><output aria-label="Last action" data-action>None</output><div id="app"></div><script type="module" src="./${framework}.js"></script></body></html>`);
 }
-console.log('Framework fixtures: /control-fixtures/{react,solid,vue,svelte,vanilla}.html');
+console.log('Control fixtures written to', out);

@@ -5,6 +5,8 @@ export type { CreateDialOptions, DialKitController, DialKitValues } from './crea
 // Timeline
 export { createDialTimeline } from './createDialTimeline.svelte.js';
 export type { CreateDialTimelineOptions } from './createDialTimeline.svelte.js';
+export { TimelineStore } from 'dialkit/timeline';
+export type { TimelineMeta, TimelineClipMeta, TimelineClipTrackMeta, TimelineTransport } from 'dialkit/timeline';
 export type {
   DialTimelineValues,
   TimelineClipConfig,
@@ -43,7 +45,8 @@ export { default as SelectControl } from './components/SelectControl.svelte';
 export { default as ColorControl } from './components/ColorControl.svelte';
 export { default as ImageControl } from './components/ImageControl.svelte';
 export { default as DialPad } from './components/DialPad.svelte';
-export type { DialPadProps } from 'dialkit/vanilla';
+export { default as PathControl } from './components/PathControl.svelte';
+export type { DialPadProps, PathControlProps } from 'dialkit/vanilla';
 export { default as PresetManager } from './components/PresetManager.svelte';
 export { default as VersionGallery } from './components/VersionGallery.svelte';
 export { default as DialTimeline } from './components/DialTimeline.svelte';
@@ -72,4 +75,10 @@ export type {
   ResolvedValues,
   ControlMeta,
   PanelConfig,
+} from 'dialkit/store';
+
+export type {
+  RangeConfig, RangeValue, AngleConfig, VectorConfig, VectorValue, GradientConfig,
+  ProgressConfig, SeedConfig, StepperConfig, AnchorConfig, AnchorValue, MonitorConfig,
+  PathConfig, PathValue,
 } from 'dialkit/store';

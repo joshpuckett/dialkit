@@ -1,4 +1,5 @@
 import { controlDefinitionFor, formatLabel } from './control-registry';
+import { editedPaths, type ValueRevision } from './changes';
 import { warnOnce } from './shared';
 import { cloneDialValue } from './values';
 import type { ControlMeta, DialConfig, DialKitValueUpdates, DialValue, ResolvedValues, ShortcutConfig } from './types';
@@ -19,11 +20,11 @@ const isFolderConfig = (value: unknown): value is DialConfig =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** Compile controls, defaults, and the lookup index in one walk. */
-export function parseConfig(config: DialConfig, shortcuts?: Record<string, ShortcutConfig>): ParsedConfig {
+export function parseConfig(config: DialConfig, shortcuts?: Record<string, ShortcutConfig>, currentConfig?: () => DialConfig): ParsedConfig {
   const defaultValues: Record<string, DialValue> = {};
   const controlsByPath = new Map<string, ControlMeta>();
 
-  const visit = (config: DialConfig, prefix: string): ControlMeta[] => {
+  const visit = (config: DialConfig, prefix: string, parents: string[]): ControlMeta[] => {
     const controls: ControlMeta[] = [];
 
     for (const [key, value] of Object.entries(config)) {
@@ -48,15 +49,23 @@ export function parseConfig(config: DialConfig, shortcuts?: Record<string, Short
             warnOnce(`"${path}" has type "${control.type}", so it is a control and ${ignored.join(', ')} ignored. Rename its "type" key if it should be a folder.`);
           }
         }
+        if (control.spec?.type === 'monitor' && currentConfig) {
+          const keys = [...parents, key];
+          control.spec = { ...control.spec, read: () => {
+            let latest: unknown = currentConfig();
+            for (const part of keys) latest = (latest as DialConfig)?.[part];
+            return (latest as import('../value-controls').MonitorConfig)?.read?.() ?? NaN;
+          } };
+        }
         controls.push(control);
         controlsByPath.set(path, control);
-        defaultValues[path] = cloneDialValue(definition.defaultValue(value));
+        if (control.type !== 'monitor') defaultValues[path] = cloneDialValue(definition.defaultValue(value));
       } else if (Array.isArray(value)) {
         warnOnce(`"${path}" is an array but not a [default, min, max, step?] tuple, so it was skipped.`);
       } else if (isFolderConfig(value)) {
         // Any other object is a folder of controls.
         const defaultOpen = '_collapsed' in value ? !(value._collapsed as boolean) : true;
-        const control: ControlMeta = { type: 'folder', path, label, defaultOpen, children: visit(value, path) };
+        const control: ControlMeta = { type: 'folder', path, label, defaultOpen, children: visit(value, path, [...parents, key]) };
         controls.push(control);
         controlsByPath.set(path, control);
       }
@@ -65,7 +74,7 @@ export function parseConfig(config: DialConfig, shortcuts?: Record<string, Short
     return controls;
   };
 
-  const controls = visit(config, '');
+  const controls = visit(config, '', []);
   return { controls, defaultValues, controlsByPath };
 }
 
@@ -74,6 +83,45 @@ export function resolveDialValues<T extends DialConfig>(
   flatValues: Record<string, DialValue>
 ): ResolvedValues<T> {
   return resolveConfigValues(config, flatValues, '') as ResolvedValues<T>;
+}
+
+// Keep the actual keys rather than splitting paths: a key may itself contain
+// a dot. Two declarations for the same path require a full resolution.
+type Locations = Map<string, string[] | null>;
+export type ResolvedSnapshot<T extends DialConfig> = {
+  revision: ValueRevision;
+  values: ResolvedValues<T>;
+  locations: Locations;
+};
+
+/** A binding resolves the whole config once, then copies only the folders on
+ * the way to edited controls. Previous snapshots remain safe for React to read. */
+export function resolveSnapshot<T extends DialConfig>(
+  config: T,
+  revision: ValueRevision,
+  previous?: ResolvedSnapshot<T>
+): ResolvedSnapshot<T> {
+  const flat = revision.values;
+  const paths = previous && editedPaths(previous.revision, revision);
+  if (previous && paths && paths.every(path => previous.locations.get(path))) {
+    const values = { ...previous.values };
+    for (const path of paths) {
+      const keys = previous.locations.get(path)!;
+      let before: Record<string, unknown> = previous.values;
+      let after: Record<string, unknown> = values;
+      for (let i = 0; i < keys.length - 1; i++) {
+        const key = keys[i];
+        before = before[key] as Record<string, unknown>;
+        if (after[key] === before) after[key] = { ...before };
+        after = after[key] as Record<string, unknown>;
+      }
+      after[keys[keys.length - 1]] = flat[path];
+    }
+    return { revision, values, locations: previous.locations };
+  }
+  const locations = previous?.locations ?? new Map();
+  const values = resolveConfigValues(config, flat, '', previous ? undefined : locations) as ResolvedValues<T>;
+  return { revision, values, locations };
 }
 
 export function flattenDialValueUpdates<T extends DialConfig>(
@@ -90,7 +138,9 @@ export function flattenDialValueUpdates<T extends DialConfig>(
 function resolveConfigValues(
   config: DialConfig,
   flatValues: Record<string, DialValue>,
-  prefix: string
+  prefix: string,
+  locations?: Locations,
+  parents: string[] = []
 ): Record<string, unknown> {
   const result: Record<string, unknown> = {};
 
@@ -100,9 +150,11 @@ function resolveConfigValues(
     const definition = controlDefinitionFor(configValue);
 
     if (definition) {
+      if (definition.type === 'monitor') continue;
       result[key] = flatValues[path] ?? definition.defaultValue(configValue);
+      if (locations) locations.set(path, locations.has(path) ? null : [...parents, key]);
     } else if (isFolderConfig(configValue)) {
-      result[key] = resolveConfigValues(configValue, flatValues, path);
+      result[key] = resolveConfigValues(configValue, flatValues, path, locations, locations ? [...parents, key] : parents);
     }
   }
 
@@ -115,10 +167,9 @@ function flattenConfigUpdates(
   prefix: string,
   values: Record<string, DialValue>
 ): void {
-  for (const [key, configValue] of Object.entries(config)) {
-    if (key === '_collapsed' || !(key in updates)) continue;
-
-    const nextValue = updates[key];
+  for (const [key, nextValue] of Object.entries(updates)) {
+    if (key === '_collapsed' || !Object.prototype.hasOwnProperty.call(config, key)) continue;
+    const configValue = config[key];
     if (nextValue === undefined) continue;
 
     const path = prefix ? `${prefix}.${key}` : key;

@@ -180,7 +180,7 @@ The dock sits at the bottom of the viewport and works independently of the param
 
 | Option | Default | Purpose |
 | --- | --- | --- |
-| `theme` | `"system"` | `"system"`, `"light"`, or `"dark"` |
+| `theme` | `"dark"` | `"dark"`, `"light"`, or `"system"` |
 | `defaultVisible` | `true` | Initial dock visibility |
 | `visible` | Uncontrolled | Set visibility from the host app |
 | `onVisibilityChange` | — | Receive visibility changes; `@visibility-change` in Vue, `dialkit-visibility-change` in Lit |

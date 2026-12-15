@@ -1,9 +1,11 @@
 // Framework-agnostic glue between DialStore versions (presets) and their
 // thumbnails, shared by every framework's version gallery.
 
-import { DialStore } from '../store/DialStore';
+import { DialStore, sameDialValue } from '../store/DialStore';
+import { overwritten } from '../store/changes';
+import { currentRevision } from '../store/store';
 import { openVersionGrid, type GridVersion, type VersionGridHandle } from './grid';
-import { BASE_VERSION, captureViewport, ThumbnailStore, versionKey } from './thumbnails';
+import { BASE_VERSION, captureThumbnail, ThumbnailStore, versionKey } from './thumbnails';
 
 export type VersionEntry = GridVersion & { presetId: string | null };
 
@@ -57,7 +59,7 @@ export function watchVersionThumbnails(panelId: string): ThumbnailWatcher {
   const activeKey = () => versionKey(DialStore.getActivePresetId(panelId));
   const valuesOf = () => JSON.stringify(DialStore.getValues(panelId));
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let lastValues = valuesOf();
+  let lastValues = currentRevision(panelId);
   let lastKey = activeKey();
   let lastEdits = DialStore.hasEdits(panelId);
   let capturing: Promise<void> | null = null;
@@ -71,10 +73,10 @@ export function watchVersionThumbnails(panelId: string): ThumbnailWatcher {
     capturing ??= (async () => {
       const key = activeKey();
       const values = valuesOf();
-      const result = await captureViewport();
+      const result = await captureThumbnail();
       // Discard if the version changed while capturing.
       if (!result || stopped || key !== activeKey()) return;
-      ThumbnailStore.set(panelId, key, { ...result.thumbnail, values });
+      ThumbnailStore.set(panelId, key, { ...result, values });
       // Edits made mid-capture aren't in it.
       if (valuesOf() !== values) ThumbnailStore.markStale(panelId, key);
     })().finally(() => { capturing = null; });
@@ -96,18 +98,23 @@ export function watchVersionThumbnails(panelId: string): ThumbnailWatcher {
     timer = setTimeout(() => {
       const key = activeKey();
       if (stopped || (!missing(key) && !ThumbnailStore.isDue(panelId, key)) || DialStore.hasEdits(panelId)) return;
-      if (document.querySelector('.dialkit-version-overlay, .dialkit-appshot')) { captureMissingSoon(); return; }
+      // Automatic snapshots can wait for a folder or panel to finish moving.
+      if (document.querySelector('.dialkit-version-overlay, .dialkit-appshot, .dialkit-root [data-folding]')) {
+        captureMissingSoon();
+        return;
+      }
       void capture();
     }, SETTLE_DELAY_MS);
   };
 
   const unsubscribe = DialStore.subscribe(panelId, () => {
-    // Compare contents: renames and saves hand out new snapshot objects too.
-    const values = valuesOf();
+    // Only serialize when checking or recording a capture. Ordinary edits
+    // already tell us the contents changed, even for large inline images.
+    const values = currentRevision(panelId);
     const key = activeKey();
     const edits = DialStore.hasEdits(panelId);
     if (key !== lastKey) captureMissingSoon();
-    else if (values !== lastValues) ThumbnailStore.markStale(panelId, key);
+    else if (overwritten(lastValues) || !sameDialValue(lastValues.values, values.values)) ThumbnailStore.markStale(panelId, key);
     else if (lastEdits && !edits && ThumbnailStore.isStale(panelId, key)) {
       // The edits became the version's own without changing (Apply to source, keepEdits):
       // its thumbnail still shows the page from before them. Apply's hot update can

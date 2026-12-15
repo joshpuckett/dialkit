@@ -15,6 +15,7 @@
 // clip holds one step-list per property track (each with its own cycle and
 // phase offset). Untouched properties hold their prior value through a step.
 
+import { editedPaths, overwritten, revisionOf, type ValueRevision } from './store/changes';
 import { cloneDialValue, formatLabel, inferStep, isHexColor, resolveDialValues } from './store/DialStore';
 import type { DialConfig, DialValue, ResolvedValues, TransitionConfig } from './store/DialStore';
 import {
@@ -783,19 +784,10 @@ function resolvedAtPath(resolved: Record<string, unknown>, path: string): Record
   return isPlainObject(node) ? node : {};
 }
 
-/** One clip of a compilation. */
-type CompiledClip = {
-  /** As built: a looping clip ends where the authored window does. */
-  built: TimelineClipStatic;
-  /** `built`, or its copy ending where the grown timeline does. */
-  placed: TimelineClipStatic;
-};
-
 /** What a parsed timeline compiled to, for the values it was last compiled with. */
 type Compilation = {
   parsed: ParsedTimeline;
-  values: Record<string, DialValue>;
-  clips: CompiledClip[];
+  revision: ValueRevision;
   built: TimelineClipStatic[];
   timeline: TimelineStaticState;
 };
@@ -807,21 +799,45 @@ type Compilation = {
 // copy of the code on the page finds nothing here and compiles for itself.
 const compilations = new WeakMap<readonly TimelineClipMeta[], Compilation>();
 
-/** The clips with a stored value that differs between two snapshots. */
-function clipsWithChangedValues(
+// A parsed clip list is stable across edits. The compiler and dock use the
+// same index for path lookups and to find a row in the compiled array.
+const indexes = new WeakMap<readonly TimelineClipMeta[], Map<string, number>>();
+
+function clipIndex(clips: readonly TimelineClipMeta[]): Map<string, number> {
+  let index = indexes.get(clips);
+  if (!index) {
+    index = new Map(clips.map((clip, i) => [clip.key, i]));
+    indexes.set(clips, index);
+  }
+  return index;
+}
+
+/** Find clip prefixes at path boundaries, including clips inside a group.
+ * A full diff (reset, version switch) also visits each changed path once. */
+export function changedClipKeys(
   clips: readonly TimelineClipMeta[],
-  previous: Record<string, DialValue>,
-  next: Record<string, DialValue>
-): Set<number> {
-  const changed = new Set<number>();
-  const paths: string[] = [];
-  for (const path in next) if (previous[path] !== next[path]) paths.push(path);
-  for (const path in previous) if (!(path in next)) paths.push(path);
-  if (!paths.length) return changed;
-  clips.forEach((clip, index) => {
-    const prefix = `${clip.key}.`;
-    if (paths.some((path) => path.startsWith(prefix))) changed.add(index);
-  });
+  previous: ValueRevision,
+  next: ValueRevision
+): Set<string> {
+  const changed = new Set<string>();
+  const index = clipIndex(clips);
+  function mark(path: string) {
+    for (let dot = path.indexOf('.'); dot >= 0; dot = path.indexOf('.', dot + 1)) {
+      const key = path.slice(0, dot);
+      if (index.has(key)) changed.add(key);
+    }
+  }
+  const paths = editedPaths(previous, next);
+  if (paths) {
+    for (const path of paths) mark(path);
+  } else if (overwritten(previous)) {
+    // A missed edit changed the live record. There is no old flat copy to diff.
+    return new Set(index.keys());
+  } else if (previous.values !== next.values) {
+    const before = previous.values, after = next.values;
+    for (const path in after) if (before[path] !== after[path]) mark(path);
+    for (const path in before) if (!(path in after)) mark(path);
+  }
   return changed;
 }
 
@@ -845,13 +861,14 @@ function dialConfigAt(dialConfig: DialConfig, path: string): DialConfig {
 function compile(parsed: ParsedTimeline, values: Record<string, DialValue>): Compilation {
   const kept = compilations.get(parsed.clips);
   const previous = kept?.parsed === parsed ? kept : undefined;
-  if (previous?.values === values) return previous;
+  const revision = revisionOf(values);
+  if (previous?.revision === revision) return previous;
 
   // Only the clips whose values changed are built again. The rest keep their
   // objects, which is how the frame pass and the dock know they are untouched.
-  const changed = previous && clipsWithChangedValues(parsed.clips, previous.values, values);
+  const changed = previous && changedClipKeys(parsed.clips, previous.revision, revision);
   if (previous && changed!.size === 0) {
-    previous.values = values;
+    previous.revision = revision;
     return previous;
   }
   // The first compilation, or an edit to most clips at once (a version loaded,
@@ -860,7 +877,7 @@ function compile(parsed: ParsedTimeline, values: Record<string, DialValue>): Com
     ? undefined
     : (resolveDialValues(parsed.dialConfig, values) as Record<string, unknown>);
   const built = parsed.clips.map((clip, index) => {
-    if (previous && !changed!.has(index)) return previous.built[index];
+    if (previous && !changed!.has(clip.key)) return previous.built[index];
     const resolved = everything
       ?? (resolveDialValues(dialConfigAt(parsed.dialConfig, clip.key), values) as Record<string, unknown>);
     return buildClipStatic(resolvedAtPath(resolved, clip.key), clip, parsed.duration);
@@ -875,20 +892,19 @@ function compile(parsed: ParsedTimeline, values: Record<string, DialValue>): Com
     ? Math.ceil(maxEnd * 100 - 1e-4) / 100
     : parsed.duration;
 
-  const clips = built.map((clip, index): CompiledClip => {
-    if (duration === parsed.duration || clip.loop !== 'repeat') return { built: clip, placed: clip };
-    const before = previous?.clips[index];
-    return before?.built === clip && before.placed.end === duration
+  const clips = built.map((clip, index) => {
+    if (duration === parsed.duration || clip.loop !== 'repeat') return clip;
+    const before = previous?.timeline.clips[index];
+    return previous?.built[index] === clip && before?.end === duration
       ? before
-      : { built: clip, placed: { ...clip, end: duration } };
+      : { ...clip, end: duration };
   });
 
   const compilation: Compilation = {
     parsed,
-    values,
-    clips,
+    revision,
     built,
-    timeline: { duration, clips: clips.map((clip) => clip.placed) },
+    timeline: { duration, clips },
   };
   compilations.set(parsed.clips, compilation);
   return compilation;
@@ -931,7 +947,9 @@ export function compiledClipFor(
 ): TimelineClipStatic | undefined {
   const parsed = compilations.get(clips)?.parsed;
   if (!parsed) return undefined;
-  return compile(parsed, values).timeline.clips[clips.indexOf(clip)];
+  const index = clipIndex(clips).get(clip.key);
+  if (index === undefined) return undefined;
+  return compile(parsed, values).timeline.clips[clips[index] === clip ? index : clips.indexOf(clip)];
 }
 
 /** One clip resolved from flat stored values and its row alone, for a timeline
@@ -1160,22 +1178,18 @@ function buildClipStatic(
 
 // ── Per-frame clip state ──
 
-function stepAtPosition(steps: TimelineStepStatic[], pos: number): TimelineStepStatic {
-  for (const step of steps) {
-    if (pos < step.offset + step.duration) return step;
+/** Steps are ordered, with a boundary belonging to the following step.
+ * Past the last one, keep sampling its spring tail. */
+function stepIndexAt(steps: TimelineStepStatic[], pos: number): number {
+  let low = 0;
+  let high = steps.length - 1;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    const step = steps[mid];
+    if (pos < step.offset + step.duration) high = mid;
+    else low = mid + 1;
   }
-  return steps[steps.length - 1];
-}
-
-/** One property's value at a cycle position — the hold rule in one place. */
-function evalPropAtPos(steps: TimelineStepStatic[], prop: string, pos: number): unknown {
-  const step = stepAtPosition(steps, pos);
-  const within = Math.max(0, pos - step.offset);
-  if (prop in step.to) {
-    const eased = sampleCurve(step.curve, within);
-    return interpolateResolved(step.start[prop], step.to[prop], eased);
-  }
-  return step.start[prop];
+  return low;
 }
 
 /**
@@ -1199,9 +1213,8 @@ export function computeClipState(
   const elapsed = time - clip.at;
   const phaseElapsed = looping ? cycleTime - clip.at : elapsed;
 
-  const fold = (e: number): number => (looping ? e % total : e);
-
-  const basePos = started ? fold(Math.max(0, phaseElapsed)) : 0;
+  const position = started ? Math.max(0, phaseElapsed) : 0;
+  const basePos = looping ? position % total : position;
   const progress = total > 0 ? clamp(basePos / total, 0, 1) : started ? 1 : 0;
 
   let current: Record<string, unknown> | undefined;
@@ -1214,26 +1227,24 @@ export function computeClipState(
     // shared-timing clip is a single track whose steps carry every property.
     current = {};
     for (const track of clip.tracks) {
-      const props = track.prop !== undefined ? [track.prop] : clip.props;
-      for (const prop of props) {
-        const startValue = track.steps[0]?.start[prop];
-        if (!started) {
-          if (startValue !== undefined) current[prop] = startValue;
-          continue;
-        }
-        const phase = phaseElapsed - track.delay;
-        if (phase <= 0) {
-          if (startValue !== undefined) current[prop] = startValue;
-          continue;
-        }
-        const pos = looping && track.duration > 0 ? phase % track.duration : phase;
-        const value = evalPropAtPos(track.steps, prop, pos);
+      // All properties on a shared track use the same step and eased progress.
+      // Resolve those once, including for a sequence with held properties.
+      const phase = phaseElapsed - track.delay;
+      const waiting = !started || phase <= 0;
+      const pos = waiting ? 0 : looping && track.duration > 0 ? phase % track.duration : phase;
+      const index = stepIndexAt(track.steps, pos);
+      if (track.prop === undefined) stepIndex = index;
+      const step = track.steps[index];
+      const eased = waiting ? 0 : sampleCurve(step.curve, pos - step.offset);
+      const count = track.prop === undefined ? clip.props.length : 1;
+      for (let i = 0; i < count; i++) {
+        const prop = track.prop ?? clip.props[i];
+        const start = step.start[prop];
+        const value = !waiting && prop in step.to
+          ? interpolateResolved(start, step.to[prop], eased)
+          : start;
         if (value !== undefined) current[prop] = value;
       }
-    }
-    const shared = clip.tracks[0];
-    if (started && clip.explicitSteps && shared.prop === undefined) {
-      stepIndex = shared.steps.indexOf(stepAtPosition(shared.steps, basePos));
     }
   }
 

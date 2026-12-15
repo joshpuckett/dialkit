@@ -6,6 +6,7 @@ import {
   mountDialPad,
   mountEasingVisualization,
   mountImageControl,
+  mountPathControl,
   mountPresetManager,
   mountSelectControl,
   mountSlider,
@@ -29,6 +30,7 @@ import type {
   DialValue,
   EasingConfig,
   ImageOption,
+  PathConfig,
   Preset,
   ShortcutConfig,
   SpringConfig,
@@ -103,7 +105,7 @@ export const SelectControl = defineComponent({
 
 export const ColorControl = defineComponent({
   name: 'DialKitColorControl',
-  props: { label: { type: String, required: true }, value: { type: String, required: true } },
+  props: { label: { type: String, required: true }, value: { type: String, required: true }, allowGradient: { type: Boolean, default: true } },
   emits: ['change'],
   setup(props, { emit }) {
     const onChange = (value: string) => emit('change', value);
@@ -134,6 +136,20 @@ export const DialPad = defineComponent({
   setup(props, { emit }) {
     const onChange = (value: DialPadValue) => emit('change', value);
     return island('pad', mountDialPad, () => ({ ...plain(props), onChange }));
+  },
+});
+
+export const PathControl = defineComponent({
+  name: 'DialKitPathControl',
+  props: {
+    label: { type: String, required: true },
+    value: { type: String, required: true },
+    spec: { type: Object as PropType<PathConfig>, required: true },
+  },
+  emits: ['change'],
+  setup(props, { emit }) {
+    const onChange = (value: string) => emit('change', value);
+    return island('path', mountPathControl, () => ({ ...plain(props), onChange }));
   },
 });
 

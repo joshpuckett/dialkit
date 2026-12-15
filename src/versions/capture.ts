@@ -31,6 +31,9 @@ export async function rasterizeViewport({ ignore, scale }: CaptureOptions): Prom
   let pseudoId = 0;
 
   for (const [source, copy] of pairs) {
+    // Preorder traversal. Once a parent has been removed, skip all its
+    // descendants, including the panel's controls and thumbnail images.
+    if (!clone.contains(copy)) continue;
     if (SKIP_TAGS.has(source.tagName) || (source !== root && source.matches(ignore))) {
       copy.remove();
       continue;
@@ -55,6 +58,7 @@ export async function rasterizeViewport({ ignore, scale }: CaptureOptions): Prom
 
     if (source instanceof HTMLCanvasElement) {
       const img = document.createElement('img');
+      img.decoding = 'sync';
       img.src = canvasFrames.get(source) ?? '';
       img.setAttribute('style', css);
       copy.replaceWith(img);
@@ -62,6 +66,7 @@ export async function rasterizeViewport({ ignore, scale }: CaptureOptions): Prom
     }
     if (source instanceof HTMLVideoElement) {
       const img = document.createElement('img');
+      img.decoding = 'sync';
       img.src = videoFrame(source);
       img.setAttribute('style', css);
       copy.replaceWith(img);
@@ -69,6 +74,7 @@ export async function rasterizeViewport({ ignore, scale }: CaptureOptions): Prom
     }
     if (source instanceof HTMLImageElement && copy instanceof HTMLImageElement) {
       const src = source.currentSrc || source.src;
+      copy.decoding = 'sync';
       copy.removeAttribute('srcset');
       copy.removeAttribute('loading');
       if (src && !src.startsWith('data:')) {
@@ -103,7 +109,9 @@ export async function rasterizeViewport({ ignore, scale }: CaptureOptions): Prom
   const markup = new XMLSerializer().serializeToString(clone);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><foreignObject x="0" y="0" width="100%" height="100%">${markup}</foreignObject></svg>`;
   const image = new Image();
-  image.decoding = 'async';
+  // WebKit can resolve decode() after painting the SVG background but
+  // before decoding the images inside foreignObject. Capture them together.
+  image.decoding = 'sync';
   image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
   await image.decode();
 

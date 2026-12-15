@@ -1,4 +1,5 @@
 import { coerceControlValue, isValidTransition, takesWrites, transitionModeOf } from './control-registry';
+import { hasChanges, publishValues, revisionOf, type ValueRevision } from './changes';
 import { configSignature, declaredControlTypes, parseConfig, sameDeclaration } from './config';
 import { PanelStorage, resolvePersistConfig, type PersistConfig, type PersistedPanelState } from './persistence';
 import { callListeners, pageSingleton, warnOnce } from './shared';
@@ -51,8 +52,8 @@ type PanelRecord = {
   order?: number;
   /** Undefined delegates the initial state to DialRoot.defaultOpen. */
   open?: boolean;
-  /** The published copy of the values: what `getValues` returns, replaced on every change. */
-  snapshot?: Record<string, DialValue>;
+  /** The last publication, retained with its values across a remount. */
+  revision?: ValueRevision;
   /** The values the config declares, as last registered (or as marked by `markApplied`). */
   defaults?: Record<string, DialValue>;
   /** What the base version holds. */
@@ -103,7 +104,7 @@ class DialStoreClass {
   private storage = new PanelStorage();
 
   registerPanel(id: string, name: string, config: DialConfig, shortcuts?: Record<string, ShortcutConfig>, options: DialStorePanelOptions = {}): void {
-    const { controls, controlsByPath, defaultValues } = parseConfig(config, shortcuts);
+    const { controls, controlsByPath, defaultValues } = parseConfig(config, shortcuts, options.currentConfig);
     this.restoreReleased(id, name, options, controlsByPath);
     const record = this.record(id);
     if (record.order === undefined) record.order = this.nextPanelOrder++;
@@ -132,7 +133,7 @@ class DialStoreClass {
         : fromMemory !== undefined ? { state: fromMemory, defaults: record.defaults }
           : { state: fromStorage, defaults: persisted?.defaults };
 
-    const previousValues = previous(moved?.values, existing?.panel.values ?? record.snapshot, persisted?.values);
+    const previousValues = previous(moved?.values, record.revision?.values, persisted?.values);
     const values = reconcileValues(defaultValues, previousValues.state ?? {}, controlsByPath, previousValues.defaults);
 
     const previousBaseValues = previous(moved?.baseValues, record.baseValues, persisted?.baseValues ?? persisted?.values);
@@ -148,7 +149,7 @@ class DialStoreClass {
       adoptsByName: Boolean(options.adoptByName),
     };
     this.registered.add(record);
-    record.snapshot = { ...values };
+    record.revision = publishValues(values);
     record.baseValues = baseValues;
     record.defaults = defaultValues;
 
@@ -176,7 +177,7 @@ class DialStoreClass {
     if (!record || !registration) return;
     const existing = registration.panel;
 
-    const { controls, controlsByPath, defaultValues } = parseConfig(config, shortcuts ?? existing.shortcuts);
+    const { controls, controlsByPath, defaultValues } = parseConfig(config, shortcuts ?? existing.shortcuts, options.currentConfig);
     registration.signature = configSignature(config);
     const moved = this.configureRetention(record, name, options) ? this.loadPersisted(record) : null;
     const previousDefaults = record.defaults;
@@ -186,7 +187,7 @@ class DialStoreClass {
 
     registration.panel = { id, name, controls, values: nextValues, shortcuts: shortcuts ?? existing.shortcuts, kind: options.kind ?? existing.kind };
     registration.controls = controlsByPath;
-    record.snapshot = { ...nextValues };
+    record.revision = publishValues(nextValues);
 
     record.baseValues = moved?.baseValues
       ? reconcileValues(defaultValues, moved.baseValues, controlsByPath, moved.defaults)
@@ -268,7 +269,7 @@ class DialStoreClass {
     let releasedId = this.released.has(id) ? id : undefined;
     // Only a fresh unretained panel adopts another's state; a retained one keeps its own by id.
     const own = this.records.get(id);
-    if (!releasedId && options.adoptByName && !options.retainOnUnmount && !options.persist && !own?.registration && own?.snapshot === undefined) {
+    if (!releasedId && options.adoptByName && !options.retainOnUnmount && !options.persist && !own?.registration && !own?.revision) {
       for (const [otherId, released] of this.released) {
         if (released.name !== name || released.kind !== options.kind || !sameDeclaration(released.controlTypes, controls)) continue;
         releasedId = otherId;
@@ -334,34 +335,34 @@ class DialStoreClass {
   }
 
   updateValue(panelId: string, path: string, value: DialValue): void {
-    this.updateValues(panelId, { [path]: value });
+    const registration = this.records.get(panelId)?.registration;
+    if (registration && this.writeValue(registration, path, value)) this.commit(panelId, [path]);
   }
 
   updateValues(panelId: string, updates: Record<string, DialValue>): void {
     const registration = this.records.get(panelId)?.registration;
     if (!registration) return;
 
-    const { panel, controls } = registration;
-    let changed = false;
-
+    const changed: string[] = [];
     for (const [path, value] of Object.entries(updates)) {
-      const control = controls.get(path);
-      if (!control || !takesWrites(control) || !Object.prototype.hasOwnProperty.call(panel.values, path)) {
-        continue;
-      }
-
-      const next = coerceControlValue(value, control);
-      if (next === undefined) {
-        warnOnce(`Ignored a value that doesn't fit ${control.type} control "${path}".`);
-        continue;
-      }
-      if (sameDialValue(panel.values[path], next)) continue;
-
-      panel.values[path] = next;
-      changed = true;
+      if (this.writeValue(registration, path, value)) changed.push(path);
     }
+    if (changed.length) this.commit(panelId, changed);
+  }
 
-    if (changed) this.commit(panelId);
+  private writeValue({ panel, controls }: Registration, path: string, value: DialValue): boolean {
+    const control = controls.get(path);
+    if (!control || !takesWrites(control) || !Object.prototype.hasOwnProperty.call(panel.values, path)) return false;
+    const next = coerceControlValue(value, control);
+    if (next === undefined) {
+      warnOnce(`Ignored a value that doesn't fit ${control.type} control "${path}".`);
+      return false;
+    }
+    if (sameDialValue(panel.values[path], next)) return false;
+    // Transitions (including their ease arrays) may belong to the caller.
+    // A later mutation of the input must never change a published snapshot.
+    panel.values[path] = typeof next === 'object' && next === value ? cloneDialValue(next) : next;
+    return true;
   }
 
   resetValues(panelId: string): void {
@@ -393,9 +394,11 @@ class DialStoreClass {
   }
 
   getValues(panelId: string): Record<string, DialValue> {
-    // Return the snapshot for useSyncExternalStore compatibility
-    // Use stable EMPTY_VALUES to avoid infinite loop in React 19
-    return this.records.get(panelId)?.snapshot ?? EMPTY_VALUES;
+    // Public snapshots are stable plain objects. Most subscribers only need
+    // the edited paths, so don't copy the whole panel until a caller asks.
+    const revision = this.records.get(panelId)?.revision;
+    if (!revision) return EMPTY_VALUES;
+    return revision.snapshot ??= { ...revision.values };
   }
 
   getPanels(kind?: 'panel' | 'timeline'): PanelConfig[] {
@@ -497,14 +500,17 @@ class DialStoreClass {
   deletePreset(panelId: string, presetId: string): void {
     const record = this.records.get(panelId);
     if (!record?.presets) return;
-    record.presets = record.presets.filter(p => p.id !== presetId);
+    const index = record.presets.findIndex(p => p.id === presetId);
+    if (index < 0) return;
+    const previous = record.presets[index - 1];
+    record.presets = record.presets.filter((_, i) => i !== index);
 
-    // The visible values always belong to the active version, so losing the
-    // active version returns to the base.
+    // The base version precedes the first saved preset in the strip.
     if (record.activePresetId === presetId) {
-      record.activePresetId = null;
+      record.activePresetId = previous?.id ?? null;
       const panel = record.registration?.panel;
-      if (panel && record.baseValues) panel.values = cloneDialValue(record.baseValues);
+      const values = previous?.values ?? record.baseValues;
+      if (panel && values) panel.values = cloneDialValue(values);
     }
 
     this.commit(panelId);
@@ -514,7 +520,7 @@ class DialStoreClass {
   renamePreset(panelId: string, presetId: string | null, name: string): void {
     const trimmed = name.trim();
     const record = this.records.get(panelId);
-    if (!trimmed || !record?.snapshot) return;
+    if (!trimmed || !record?.revision) return;
     if (presetId === null) {
       record.baseName = this.uniqueVersionName(panelId, trimmed, null);
     } else {
@@ -557,9 +563,9 @@ class DialStoreClass {
 
   /** Whether the visible values differ from what the selected version holds. */
   hasEdits(panelId: string): boolean {
-    const panel = this.getPanel(panelId);
+    const record = this.records.get(panelId);
     const held = this.selectedVersionValues(panelId);
-    return !!panel && !!held && !sameDialValue(panel.values, held);
+    return !!record?.registration && !!record.revision && !!held && hasChanges(record.revision, held);
   }
 
   /** The values the panel's config declares, as last registered (or as marked by `markApplied`). Read-only. */
@@ -579,7 +585,7 @@ class DialStoreClass {
    * default is the new one). Other versions keep what they hold, to switch back
    * to and apply again.
    */
-  markApplied(panelId: string, written: Record<string, DialValue>): void {
+  markApplied(panelId: string, written: Record<string, DialValue>, version = this.getActivePresetId(panelId)): void {
     const record = this.records.get(panelId);
     const controls = record?.registration?.controls;
     const defaults = record?.defaults;
@@ -589,6 +595,12 @@ class DialStoreClass {
       if (path in defaults && controls.has(path)) applied[path] = cloneDialValue(value);
     }
     record.defaults = { ...defaults, ...applied };
+    // Leaving a version already resolved its edits. A delayed write must
+    // update the source baseline without overwriting the new selection.
+    if (version !== this.getActivePresetId(panelId)) {
+      this.commit(panelId);
+      return;
+    }
     // New objects, as everywhere else, so anything comparing versions by reference sees the change.
     const activeId = record.activePresetId;
     const presets = record.presets;
@@ -662,12 +674,12 @@ class DialStoreClass {
 
   /** Publish a change: every mutation of panel, preset, or version state ends here,
    * because subscribers learn about all of them from a new snapshot object. */
-  private commit(panelId: string): void {
+  private commit(panelId: string, paths?: readonly string[]): void {
     const record = this.records.get(panelId);
     if (record) {
       const panel = record.registration?.panel;
-      if (panel) record.snapshot = { ...panel.values };
-      this.persistPanel(record);
+      if (panel) record.revision = publishValues(panel.values, paths);
+      this.persistPanel(record, !!paths);
     }
     this.notify(panelId);
   }
@@ -709,8 +721,8 @@ class DialStoreClass {
     return record.persist ? this.storage.load(record.persist) : null;
   }
 
-  private persistPanel(record: PanelRecord): void {
-    const values = record.snapshot ?? record.registration?.panel.values;
+  private persistPanel(record: PanelRecord, edit = false): void {
+    const values = record.revision?.values;
     if (!record.persist || !values) return;
     this.storage.save(record.persist, {
       values,
@@ -719,7 +731,7 @@ class DialStoreClass {
       presets: record.presets,
       activePresetId: record.activePresetId,
       baseName: record.baseName,
-    });
+    }, edit);
   }
 
   /** Another tab saved this panel: show its state rather than overwrite it on our next write. */
@@ -736,7 +748,7 @@ class DialStoreClass {
     const { registration, defaults } = record;
     if (!registration || !defaults) {
       // Not mounted: forget the memory copy so the next registration reads storage.
-      record.snapshot = undefined;
+      record.revision = undefined;
       record.baseValues = undefined;
       record.presets = undefined;
       record.activePresetId = undefined;
@@ -750,7 +762,7 @@ class DialStoreClass {
     record.presets = reconcilePresets(persisted.presets ?? [], defaults, controls, persisted.defaults);
     record.activePresetId = persisted.activePresetId ?? null;
     if (persisted.baseName) record.baseName = persisted.baseName;
-    record.snapshot = { ...panel.values };
+    record.revision = publishValues(panel.values);
     this.notify(record.id);
   }
 
@@ -770,3 +782,11 @@ class DialStoreClass {
 
 // Singleton instance
 export const DialStore = /* @__PURE__ */ pageSingleton('DialStore', () => new DialStoreClass());
+
+/** Internal, synchronous reads only. An independent bundle can own the
+ * page's store. Without its edit history use the public snapshot instead. */
+export function currentRevision(id: string): ValueRevision {
+  const panel = DialStore.getPanel(id);
+  const revision = panel && revisionOf(panel.values);
+  return revision?.sequence ? revision : revisionOf(DialStore.getValues(id));
+}

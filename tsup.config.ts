@@ -1,5 +1,7 @@
 import { defineConfig } from 'tsup';
 import { execFileSync } from 'node:child_process';
+import { readFile, writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute, relative, sep } from 'node:path';
 import { solidPlugin } from 'esbuild-plugin-solid';
 
 // The Svelte and Lit entries import a generated copy of the theme, so it must exist first (also under --watch).
@@ -80,6 +82,23 @@ export default defineConfig([
     define: { 'import.meta': '{}' },
     sourcemap: true,
     external: frameworkExternals,
+    // tsup's split CommonJS pass inserts absolute output paths into both
+    // file and sources. Keep source indices, contents and mappings intact.
+    plugins: [{
+      name: 'relative-cjs-maps',
+      async buildEnd({ writtenFiles }) {
+        for (const { name } of writtenFiles) {
+          if (!name.endsWith('.cjs.map')) continue;
+          const map = JSON.parse(await readFile(name, 'utf8'));
+          const portable = (path: string) => isAbsolute(path)
+            ? relative(dirname(name), path).split(sep).join('/')
+            : path;
+          if (map.file) map.file = portable(map.file);
+          map.sources = map.sources.map(portable);
+          await writeFile(name, JSON.stringify(map));
+        }
+      },
+    }],
     onSuccess: 'node scripts/mark-client-entry.mjs',
   },
   declarations({ index: esmEntries.index, 'store/index': esmEntries['store/index'], 'timeline/index': esmEntries['timeline/index'], 'vanilla/index': esmEntries['vanilla/index'] }, undefined, undefined, ['esm', 'cjs']),

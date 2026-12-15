@@ -100,7 +100,7 @@ function menuVersions(page) {
 }
 
 try {
-  for (const framework of ["react", "solid", "vue", "svelte", "vanilla"]) {
+  for (const framework of ["react", "solid", "vue", "svelte", "lit", "vanilla"]) {
     for (const kind of ["", "-timeline"]) {
       const page = await browser.newPage();
       const errors = [];

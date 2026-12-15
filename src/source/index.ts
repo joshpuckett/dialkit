@@ -43,7 +43,7 @@ export function staticDefaults(loader: Loader, site: CallSite): { values: Map<st
       if (k === '_collapsed') continue;
       const p = prefix ? `${prefix}.${k}` : k;
       if (v === UNKNOWN) { complete = false; continue; }
-      if (isControl(v)) { if (!isObj(v) || v.type !== 'action') values.set(p, controlDefault(v)); }
+      if (isControl(v)) { if (!isObj(v) || (v.type !== 'action' && v.type !== 'monitor')) values.set(p, controlDefault(v)); }
       else panel(v as Record<string, unknown>, p);
     }
   };

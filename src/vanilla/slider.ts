@@ -232,6 +232,7 @@ export function mountSlider(host: HTMLElement, initial: SliderProps): Mounted<Sl
   function edit() {
     editing = true;
     input.value = valueText;
+    input.style.width = display.offsetWidth + 'px';
     input.style.display = '';
     display.style.display = 'none';
     track.tabIndex = -1;

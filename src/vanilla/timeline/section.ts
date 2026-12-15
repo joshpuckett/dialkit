@@ -10,8 +10,11 @@
 // the section, which the dock keeps through a hot update of its timeline.
 
 import { DialStore, type ControlMeta, type DialValue } from '../../store/DialStore';
+import { hasChanges } from '../../store/changes';
+import { currentRevision } from '../../store/store';
 import { TimelineStore, type TimelineClipMeta, type TimelineMeta } from '../../store/TimelineStore';
 import {
+  changedClipKeys,
   compiledClipFor,
   computeClipStaticFromValues,
   formatRulerSeconds,
@@ -26,7 +29,7 @@ import { getPopupContainer } from '../../dom-root';
 import { clipAnchorRect, returnFocusToClip } from '../../dropdown-position';
 import { startPointerGesture, type StopGesture } from '../../pointer-gesture';
 import { seekFromKey, startScrubGesture, wheelTimeline } from '../../timeline/adapter';
-import { ICON_CHEVRON, ICON_REPLAY } from '../../icons';
+import { ICON_CHEVRON, ICON_RESET, ICON_REWIND } from '../../icons';
 import { mountSourceActions } from '../../source-actions';
 import type { ControlRendererProps } from '../ControlRenderer';
 import { mountPresetManager } from '../menus';
@@ -77,7 +80,7 @@ export type TimelineSection = {
 };
 
 type Editor = { clip: TimelineClipMeta; stepKey?: string; source: string; popover: ClipPopover };
-type Row = { root: HTMLElement; kind: RowModel['kind']; bar(): ClipBar | undefined; update(model: RowModel): void; destroy(): void };
+type Row = { root: HTMLElement; kind: RowModel['kind']; model(): RowModel | undefined; bar(): ClipBar | undefined; update(model: RowModel): void; destroy(): void };
 
 function setFlag(node: HTMLElement, name: string, on: boolean) {
   if (on) node.dataset[name] = '';
@@ -108,20 +111,6 @@ function editorControls(panelId: string, path: string, exclude?: Set<string>): C
 
 const NO_CLIPS: Set<string> = new Set();
 
-/** The clips whose stored values differ between two snapshots. */
-function changedClips(clips: readonly TimelineClipMeta[], previous: Record<string, DialValue>, next: Record<string, DialValue>): Set<string> {
-  const paths: string[] = [];
-  for (const path in next) if (previous[path] !== next[path]) paths.push(path);
-  for (const path in previous) if (!(path in next)) paths.push(path);
-  if (!paths.length) return NO_CLIPS;
-  const changed = new Set<string>();
-  for (const clip of clips) {
-    const prefix = `${clip.key}.`;
-    if (paths.some((path) => path.startsWith(prefix))) changed.add(clip.key);
-  }
-  return changed;
-}
-
 export function mountTimelineSection(dock: HTMLElement, initial: TimelineMeta, defaultOpen: boolean, host: TimelineSectionHost): TimelineSection {
   let meta = initial;
   let id = meta.id;
@@ -137,13 +126,12 @@ export function mountTimelineSection(dock: HTMLElement, initial: TimelineMeta, d
   let drawnView: DockView | null = null;
   const collapsedGroups = new Set<string>();
   const expandedTracks = new Set<string>();
-  let values = DialStore.getValues(id);
+  let revision = currentRevision(id);
   let panel = DialStore.getPanel(id);
   // Resolved clip timing for a timeline this code did not compile (see `statFor`),
   // kept until that clip's values or meta change.
   const stats = new Map<string, { clip: TimelineClipMeta; stat: TimelineClipStatic }>();
   const rows = new Map<string, Row>();
-  let rowModels: RowModel[] = [];
   let editor: Editor | null = null;
   let selectedKey: string | undefined;
 
@@ -168,21 +156,18 @@ export function mountTimelineSection(dock: HTMLElement, initial: TimelineMeta, d
   const play = element('button', 'dialkit-toolbar-add');
   const playIcon = createPlayPauseMorph(play, playing ? 'pause' : 'play');
   play.addEventListener('click', () => (playing ? TimelineStore.pause(id) : TimelineStore.play(id)));
-  const replay = element('button', 'dialkit-toolbar-add');
-  replay.title = 'Replay';
-  replay.setAttribute('aria-label', 'Replay');
-  const replayIcon = icon(ICON_REPLAY, 'dialkit-replay-icon');
-  replay.append(replayIcon);
-  // Each replay turns the loop once more, backwards, the way the arrow points.
-  let replaySpins = 0;
-  replay.addEventListener('click', () => {
-    replaySpins++;
-    replayIcon.style.transform = `rotate(${-360 * replaySpins}deg)`;
+  const rewind = element('button', 'dialkit-toolbar-add');
+  rewind.title = 'Rewind to start';
+  rewind.setAttribute('aria-label', 'Rewind');
+  const rewindIcon = icon(ICON_REWIND);
+  rewindIcon.setAttribute('fill', 'currentColor');
+  rewindIcon.setAttribute('stroke-width', '2');
+  rewind.append(rewindIcon);
+  rewind.addEventListener('click', () => {
     setView(zoom, 0);
-    TimelineStore.replay(id);
+    TimelineStore.seek(id, 0);
   });
-  const stopPresses = [pressable(play), pressable(replay)];
-  actions.append(play, replay);
+  actions.append(play, rewind);
 
   let presetSignature = '';
   const presetProps = () => ({ panelId: id, presets: DialStore.getPresets(id), activePresetId: DialStore.getActivePresetId(id) });
@@ -197,6 +182,21 @@ export function mountTimelineSection(dock: HTMLElement, initial: TimelineMeta, d
     layout: 'dock' as const,
   });
   const sourceActions = mountSourceActions(sourceActionsHost, sourceActionsProps());
+  const reset = element('button', 'dialkit-timeline-reset');
+  reset.title = 'Reset timeline to original values';
+  reset.setAttribute('aria-label', 'Reset timeline');
+  const resetIcon = icon(ICON_RESET, 'dialkit-reset-icon');
+  reset.append(resetIcon);
+  let turns = 0;
+  reset.addEventListener('click', () => {
+    const defaults = DialStore.getDefaults(id);
+    if (!defaults) return;
+    resetIcon.style.transform = `rotate(${--turns * 360}deg)`;
+    // Reset this version in place. resetValues would also switch to the base version.
+    DialStore.updateValues(id, defaults);
+  });
+  const stopPresses = [pressable(play), pressable(rewind), pressable(reset)];
+  actions.append(reset);
   const collapse = element('button', 'dialkit-timeline-chevron');
   collapse.append(icon(ICON_CHEVRON));
   collapse.addEventListener('click', () => setOpen(!open));
@@ -443,11 +443,11 @@ export function mountTimelineSection(dock: HTMLElement, initial: TimelineMeta, d
   function statFor(clip: TimelineClipMeta): TimelineClipStatic {
     // The clip as the timeline's own hook compiled it: one compilation per edit,
     // and a clip keeps its object until its values change.
-    const compiled = compiledClipFor(meta.clips, values, clip);
+    const compiled = compiledClipFor(meta.clips, revision.values, clip);
     if (compiled) return compiled;
     const cached = stats.get(clip.key);
     if (cached?.clip === clip) return cached.stat;
-    const stat = computeClipStaticFromValues(values, clip, meta.duration);
+    const stat = computeClipStaticFromValues(revision.values, clip, meta.duration);
     stats.set(clip.key, { clip, stat });
     return stat;
   }
@@ -470,6 +470,7 @@ export function mountTimelineSection(dock: HTMLElement, initial: TimelineMeta, d
     return {
       root,
       kind,
+      model: () => model,
       bar: () => bar,
       update(next) {
         const previous = model;
@@ -518,10 +519,22 @@ export function mountTimelineSection(dock: HTMLElement, initial: TimelineMeta, d
     };
   }
 
+  // Value edits can't add or remove rows. Update just the visible clips and
+  // their expanded property tracks, without walking or reordering the grid.
+  function updateRows(changed: Set<string>) {
+    for (const key of changed) {
+      const clip = rows.get(key)?.model()?.source;
+      if (!clip) continue;
+      for (const model of buildRowModels([clip], collapsedGroups, expandedTracks, statFor)) {
+        if (model.source) rows.get(model.key)?.update(model);
+      }
+    }
+  }
+
   // Rows are keyed and patched in place: adding or removing a clip leaves the
   // other rows' elements, focus and gestures alone.
   function syncRows() {
-    rowModels = buildRowModels(meta.clips, collapsedGroups, expandedTracks, statFor);
+    const rowModels = buildRowModels(meta.clips, collapsedGroups, expandedTracks, statFor);
     const kinds = new Map(rowModels.map((model) => [model.key, model.kind]));
     for (const [key, row] of rows) {
       if (kinds.get(key) === row.kind) continue;
@@ -563,7 +576,7 @@ export function mountTimelineSection(dock: HTMLElement, initial: TimelineMeta, d
   function editorBar(): RowModel | undefined {
     if (!editor || !open) return undefined;
     const { clip, stepKey } = editor;
-    const model = rows.has(clip.key) ? rowModels.find((row) => row.key === clip.key) : undefined;
+    const model = rows.get(clip.key)?.model();
     if (!model?.bar) return undefined;
     return !stepKey || model.bar.steps?.some((step) => step.key === stepKey) ? model : undefined;
   }
@@ -588,8 +601,9 @@ export function mountTimelineSection(dock: HTMLElement, initial: TimelineMeta, d
     closeEditor();
   }
 
-  // Read from the store every time: the clip's controls can change while the editor is open.
-  function editorProps(clip: TimelineClipMeta, stepKey: string | undefined): ControlRendererProps {
+  // The editor needs only its own leaves plus timing for the effective curve.
+  // Rebuild the list when the panel is reconfigured, not on every drag event.
+  function editorFields(clip: TimelineClipMeta, stepKey: string | undefined) {
     const path = stepKey ? `${clip.key}.${stepKey}` : clip.key;
     let controls = editorControls(id, path, stepKey ? undefined : editorExclusions(clip));
     // The first leg starts from the clip's `from`: show it where the leg is edited, just above its targets.
@@ -598,23 +612,47 @@ export function mountTimelineSection(dock: HTMLElement, initial: TimelineMeta, d
       const toIndex = controls.findIndex((control) => control.path === `${path}.to`);
       controls = toIndex >= 0 ? [...controls.slice(0, toIndex), from, ...controls.slice(toIndex)] : [...controls, from];
     }
-    const stored = DialStore.getValues(id);
-    const durationMeta = controlAt(id, `${path}.duration`);
-    const duration = durationMeta ? stored[durationMeta.path] : undefined;
-    return {
-      panelId: id,
-      controls,
-      // The bar owns the durations, so curves are shown as they actually run.
-      values: timelinePopoverDisplayValues(stored, clip.key, clip.stepKeys, stepKey),
-      transitionDuration: durationMeta?.type === 'slider' && typeof duration === 'number'
-        ? {
-            value: duration,
-            onChange: (next: number) => DialStore.updateValue(id, durationMeta.path, next),
-            min: Math.max(TIMELINE_MIN_CLIP_DURATION, durationMeta.min ?? 0),
-            max: durationMeta.max,
-            step: durationMeta.step,
-          }
-        : undefined,
+    const duration = controlAt(id, `${path}.duration`);
+    const paths: string[] = [];
+    function collect(items: ControlMeta[]) {
+      for (const item of items) {
+        if (item.children) collect(item.children);
+        else paths.push(item.path);
+      }
+    }
+    collect(controls);
+    if (duration) paths.push(duration.path);
+    if (!stepKey && clip.stepKeys) {
+      for (const key of clip.stepKeys) paths.push(`${clip.key}.${key}.duration`);
+    }
+    return { panel: DialStore.getPanel(id), controls, duration, paths };
+  }
+
+  function editorProps(clip: TimelineClipMeta, stepKey: string | undefined): () => ControlRendererProps {
+    let fields = editorFields(clip, stepKey);
+    const setDuration = (value: number) => {
+      if (fields.duration) DialStore.updateValue(id, fields.duration.path, value);
+    };
+    return () => {
+      if (fields.panel !== DialStore.getPanel(id)) fields = editorFields(clip, stepKey);
+      const { controls, paths, duration } = fields;
+      const stored = currentRevision(id).values;
+      const visible: Record<string, DialValue> = {};
+      for (const path of paths) visible[path] = stored[path];
+      const value = duration && stored[duration.path];
+      return {
+        panelId: id,
+        controls,
+        values: timelinePopoverDisplayValues(visible, clip.key, clip.stepKeys, stepKey),
+        transitionDuration: duration?.type === 'slider' && typeof value === 'number'
+          ? {
+              value, onChange: setDuration,
+              min: Math.max(TIMELINE_MIN_CLIP_DURATION, duration.min ?? 0),
+              max: duration.max,
+              step: duration.step,
+            }
+          : undefined,
+      };
     };
   }
 
@@ -627,7 +665,7 @@ export function mountTimelineSection(dock: HTMLElement, initial: TimelineMeta, d
     if (same) return;
     host.onEditorOpen(api);
     const { left, top, right, bottom, width, height } = anchor.getBoundingClientRect();
-    const source = rowModels.find((row) => row.key === clip.key)?.source?.key ?? clip.key;
+    const source = rows.get(clip.key)?.model()?.source?.key ?? clip.key;
     editor = {
       clip,
       stepKey,
@@ -637,7 +675,7 @@ export function mountTimelineSection(dock: HTMLElement, initial: TimelineMeta, d
         theme: host.theme(),
         title: stepKey ? `${clip.label} · ${formatStepLabel(stepKey)}` : clip.label,
         anchor: { left, top, right, bottom, width, height },
-        props: () => editorProps(clip, stepKey),
+        props: editorProps(clip, stepKey),
         locate: () => clipAnchorRect(section, clip.key, stepKey),
         onClose: closeEditor,
         onDismiss: dismissEditor,
@@ -655,6 +693,9 @@ export function mountTimelineSection(dock: HTMLElement, initial: TimelineMeta, d
   // ── Values ──
 
   function syncPresets() {
+    const defaults = DialStore.getDefaults(id);
+    const disabled = !defaults || !hasChanges(currentRevision(id), defaults);
+    if (reset.disabled !== disabled) reset.disabled = disabled;
     const props = presetProps();
     let signature = `${props.activePresetId}|${DialStore.getBaseName(id)}`;
     for (const preset of props.presets) signature += `|${preset.id}:${preset.name}`;
@@ -665,10 +706,10 @@ export function mountTimelineSection(dock: HTMLElement, initial: TimelineMeta, d
 
   /** Takes the store's current values and drops the cached timing of every clip they changed. */
   function takeValues(): Set<string> {
-    const next = DialStore.getValues(id);
-    if (next === values || !DialStore.getPanel(id)) return NO_CLIPS;
-    const changed = changedClips(meta.clips, values, next);
-    values = next;
+    const next = currentRevision(id);
+    if (next === revision || !DialStore.getPanel(id)) return NO_CLIPS;
+    const changed = changedClipKeys(meta.clips, revision, next);
+    revision = next;
     changed.forEach((key) => stats.delete(key));
     return changed;
   }
@@ -680,7 +721,7 @@ export function mountTimelineSection(dock: HTMLElement, initial: TimelineMeta, d
     const controlsChanged = nextPanel !== panel;
     panel = nextPanel;
     const changed = takeValues();
-    if (changed.size) syncRows();
+    updateRows(changed);
     syncPresets();
     if (editor && (controlsChanged || changed.has(editor.source))) editor.popover.update();
   }
@@ -857,7 +898,8 @@ export function mountTimelineSection(dock: HTMLElement, initial: TimelineMeta, d
       // The timeline's own binding hears a value edit first and pushes the meta
       // from there, so the values behind this meta may not have been taken yet.
       const changed = takeValues();
-      if (previous.clips !== next.clips || changed.size) syncRows();
+      if (previous.clips !== next.clips) syncRows();
+      else updateRows(changed);
       if (editor && changed.has(editor.source)) editor.popover.update();
       setView(zoom, viewStart);
       onTransport();

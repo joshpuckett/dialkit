@@ -5,6 +5,8 @@
 // what both buttons show: words, icons, timing, and the result held across a
 // remount or reload. source-actions.ts renders them.
 import { DialStore, sameDialValue } from './store/DialStore';
+import { hasChanges } from './store/changes';
+import { currentRevision } from './store/store';
 import { callListeners, pageSingleton } from './store/shared';
 import type { ControlMeta, DialValue } from './store/DialStore';
 import { buildCopyInstruction, copyText, SAVE_HELPER_HINT } from './copy-instruction';
@@ -72,8 +74,9 @@ function controlsByPath(controls: ControlMeta[], into = new Map<string, ControlM
 
 function wireControl(control: ControlMeta | undefined): WireControl {
   if (!control) return { type: 'unknown' };
-  const { type, min, max, step, options, pad, placeholder } = control;
-  return { type, min, max, step, options, pad, placeholder };
+  const { type, min, max, step, options, pad, pathConfig, placeholder, allowGradient } = control;
+  const spec = control.spec;
+  return { type, min, max, step, options, pad, pathConfig, placeholder, allowGradient, ...(spec && spec.type !== 'monitor' && { spec }) };
 }
 
 /** Sends the values as they are now. Save ignores clicks while a request is out (see createSourceApplyControl). */
@@ -85,6 +88,7 @@ export async function applyPanelToSource(panelId: string, options: SourceApplyOp
 
   // Values as sent: what gets marked applied even if the user keeps tuning meanwhile.
   const values = { ...DialStore.getValues(panelId) };
+  const version = DialStore.getActivePresetId(panelId);
   const controls = controlsByPath(panel.controls);
   const edits: SourceApplyEdit[] = paths.map((path) => ({
     path,
@@ -117,7 +121,7 @@ export async function applyPanelToSource(panelId: string, options: SourceApplyOp
       site = reply?.site;
       // Before anything else is awaited: the file's hot update is already on its way,
       // and must find the new defaults in place.
-      if (written.length) DialStore.markApplied(panelId, Object.fromEntries(written.map((path) => [path, values[path]])));
+      if (written.length) DialStore.markApplied(panelId, Object.fromEntries(written.map((path) => [path, values[path]])), version);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       skipped = paths.map((path) => ({ path, reason }));
@@ -430,7 +434,8 @@ export function createSourceApplyControl(panelId: string, options: () => SourceA
       offerValues = DialStore.getValues(panelId);
     }
     const busy = !!entry?.busy;
-    const disabled = !saveShown && !busy && countSourceEdits(panelId) === 0;
+    const defaults = DialStore.getDefaults(panelId);
+    const disabled = !saveShown && !busy && (!defaults || !hasChanges(currentRevision(panelId), defaults));
     const next: SourceActionsView = {
       save: busy
         ? { icon: 'save', label: SAVING_LABEL, title: SAVING_LABEL, state: 'saving', disabled: false, busy: true }

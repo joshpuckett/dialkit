@@ -1,6 +1,7 @@
 import { getDialKitPortalRoot, getDropdownPosition, observeDropdownPosition } from './dropdown-position';
 import { adjacentTabStop, optionKeyIndex } from './control-keyboard';
 import { getActiveElement, onFocusOutside } from './dom-root';
+import { DEFAULT_THEME } from './theme';
 
 export type DropdownKind = 'select' | 'presets';
 
@@ -142,7 +143,7 @@ export function observeDropdownKeyboard(trigger: HTMLElement, getPopup: () => HT
     if (kind !== 'select') {
       const root = getDialKitPortalRoot(trigger);
       if (root) {
-        popup.dataset.theme = root.dataset.theme ?? 'dark';
+        popup.dataset.theme = root.dataset.theme ?? DEFAULT_THEME;
         const styles = getComputedStyle(root);
         for (const property of Array.from(styles)) {
           if (property.startsWith('--dial-')) popup.style.setProperty(property, styles.getPropertyValue(property));

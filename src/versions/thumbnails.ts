@@ -199,22 +199,49 @@ export async function captureViewport(): Promise<Capture | null> {
       ignore: IGNORE_SELECTOR,
       scale: Math.min(window.devicePixelRatio || 1, 2),
     });
-    return { canvas, thumbnail: toThumbnail(canvas, window.innerWidth, window.innerHeight) };
+    return { canvas, thumbnail: await toThumbnail(canvas, window.innerWidth, window.innerHeight) };
   } catch {
     return null;
   }
 }
 
-function toThumbnail(canvas: HTMLCanvasElement, width: number, height: number): Thumbnail {
+// Panels settling in the same frame see the same viewport. Only the save
+// animation needs a full-resolution canvas.
+let pendingThumbnail: Promise<Thumbnail | null> | undefined;
+export function captureThumbnail(): Promise<Thumbnail | null> {
+  if (pendingThumbnail) return pendingThumbnail;
+  const width = window.innerWidth, height = window.innerHeight;
   const scale = Math.min(1, THUMBNAIL_WIDTH / width);
-  const out = document.createElement('canvas');
-  out.width = Math.round(width * scale);
-  out.height = Math.round(height * scale);
-  const ctx = out.getContext('2d')!;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(canvas, 0, 0, out.width, out.height);
+  pendingThumbnail = rasterizeViewport({ ignore: IGNORE_SELECTOR, scale })
+    .then(canvas => toThumbnail(canvas, width, height))
+    .catch(() => null);
+  requestAnimationFrame(() => { pendingThumbnail = undefined; });
+  return pendingThumbnail;
+}
+
+async function toThumbnail(canvas: HTMLCanvasElement, width: number, height: number): Promise<Thumbnail> {
+  const scale = Math.min(1, THUMBNAIL_WIDTH / width);
+  let out = canvas;
+  if (canvas.width !== Math.round(width * scale)) {
+    out = document.createElement('canvas');
+    out.width = Math.round(width * scale);
+    out.height = Math.round(height * scale);
+    const ctx = out.getContext('2d')!;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(canvas, 0, 0, out.width, out.height);
+  }
+  // Encoding WebP synchronously can block an entire disclosure animation.
+  const src = await new Promise<string>((resolve, reject) => {
+    out.toBlob(blob => {
+      if (!blob) return reject(new Error('Thumbnail encoding failed'));
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    }, 'image/webp', THUMBNAIL_QUALITY);
+  });
   return {
-    src: out.toDataURL('image/webp', THUMBNAIL_QUALITY),
+    src,
     width,
     height,
     capturedAt: Date.now(),

@@ -5,6 +5,7 @@ import {
   mountDialPad,
   mountEasingVisualization,
   mountImageControl,
+  mountPathControl,
   mountPresetManager,
   mountSelectControl,
   mountSlider,
@@ -22,6 +23,7 @@ import type {
   DialPadProps,
   EasingVisualizationProps,
   ImageControlProps,
+  PathControlProps,
   PresetManagerProps,
   SelectControlProps,
   SliderProps,
@@ -68,6 +70,10 @@ export function ImageControl(props: ImageControlProps) {
 
 export function DialPad(props: DialPadProps) {
   return useIsland(mountDialPad, props, 'dialkit-pad-host', true);
+}
+
+export function PathControl(props: PathControlProps) {
+  return useIsland(mountPathControl, props, 'dialkit-path-host', true);
 }
 
 export function ButtonGroup(props: ButtonGroupProps) {

@@ -74,17 +74,17 @@ export function springSettleDuration(params: SpringParams): number {
 }
 
 /** Eased progress of a cubic-bezier easing at linear progress p (0–1). */
-export function cubicBezierProgress(p: number, [x1, y1, x2, y2]: [number, number, number, number]): number {
+export function cubicBezierProgress(p: number, ease: [number, number, number, number]): number {
   if (p <= 0) return 0;
   if (p >= 1) return 1;
+  // This runs once per active track per frame. Access the tuple directly
+  // so scrubbing doesn't allocate an iterator or closures for each sample.
+  const x1 = ease[0], y1 = ease[1], x2 = ease[2], y2 = ease[3];
   // Solve the bezier's parameter t for x = p (Newton-Raphson, bisection fallback)
-  const sampleX = (t: number) => bezierAxis(t, x1, x2);
-  const sampleY = (t: number) => bezierAxis(t, y1, y2);
-
   let t = p;
   for (let i = 0; i < 8; i++) {
-    const x = sampleX(t) - p;
-    if (Math.abs(x) < 1e-5) return sampleY(t);
+    const x = bezierAxis(t, x1, x2) - p;
+    if (Math.abs(x) < 1e-5) return bezierAxis(t, y1, y2);
     const dx = bezierAxisDerivative(t, x1, x2);
     if (Math.abs(dx) < 1e-6) break;
     t -= x / dx;
@@ -94,11 +94,11 @@ export function cubicBezierProgress(p: number, [x1, y1, x2, y2]: [number, number
   let hi = 1;
   t = p;
   while (hi - lo > 1e-5) {
-    if (sampleX(t) < p) lo = t;
+    if (bezierAxis(t, x1, x2) < p) lo = t;
     else hi = t;
     t = (lo + hi) / 2;
   }
-  return sampleY(t);
+  return bezierAxis(t, y1, y2);
 }
 
 function bezierAxis(t: number, a1: number, a2: number): number {

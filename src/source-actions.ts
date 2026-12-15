@@ -9,7 +9,7 @@
 //
 // Save's face changes in place: its icon moves through idle → saving → saved
 // (save-icon.ts) and its label morphs, keeping the letters two labels share
-// (morph-text.ts). Every other change swaps the whole face.
+// (morph-text.ts). Copy keeps the clipboard mounted through confirmation.
 import type { DialValue } from './store/DialStore';
 import { COPY_LABEL, FACE_SWAP, SAVE_LABEL, createSourceApplyControl, getSourceWriter, subscribeSourceWriter } from './source-apply';
 import type { SourceActionIcon, SourceActionView, SourceApplyControl } from './source-apply';
@@ -38,8 +38,8 @@ const ICONS: Record<SourceActionIcon, readonly string[]> = {
 interface Face {
   key: string;
   layer: HTMLElement;
-  /** Save's live face: the icon and label that change in place. */
-  live?: { icon: SVGSVGElement; label: HTMLElement | null };
+  /** The icon and label that change in place. */
+  live?: { icon: SVGSVGElement; label: HTMLElement };
 }
 
 interface ActionButton {
@@ -50,9 +50,15 @@ interface ActionButton {
   leaving: HTMLElement | null;
 }
 
-/** Save keeps one live face for everything but "Couldn't save", which swaps in like Copy's faces. */
+// The clipboard's two text lines pivot into a check inside the original outline.
+function copyIcon(checked: boolean) {
+  const mark = icon(ICON_CLIPBOARD, 'dialkit-action-icon dialkit-copy-icon');
+  mark.dataset.checked = String(checked);
+  return mark;
+}
+
 const LIVE_KEY = 'live';
-const isLive = (action: string | undefined, view: SourceActionView) => action === 'save' && view.icon !== 'close';
+const isLive = (view: SourceActionView) => view.icon !== 'close';
 const saveIconState = (view: SourceActionView): SaveIconState => (view.icon === 'check' ? 'saved' : view.state === 'saving' ? 'saving' : 'idle');
 
 const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -84,49 +90,48 @@ export function mountSourceActions(host: HTMLElement, initial: SourceActionsProp
   status.setAttribute('role', 'status');
   host.append(copy.node, status);
 
-  const renderFace = (view: SourceActionView, labelled: boolean, live: boolean): Face => {
+  const renderFace = (view: SourceActionView, live: boolean, copyAction: boolean): Face => {
     const layer = element('span', 'dialkit-action-face');
     if (!live) {
       layer.append(icon(ICONS[view.icon], 'dialkit-action-icon'));
-      if (labelled) layer.append(element('span', 'dialkit-action-label', view.label));
-      return { key: labelled ? `${view.icon}|${view.label}` : view.icon, layer };
+      layer.append(element('span', 'dialkit-action-label', view.label));
+      return { key: `${view.icon}|${view.label}`, layer };
     }
-    const mark = createSaveIcon('dialkit-action-icon', saveIconState(view));
-    const label = labelled ? element('span', 'dialkit-action-label dialkit-morph') : null;
+    const mark = copyAction ? copyIcon(view.icon === 'check') : createSaveIcon('dialkit-action-icon', saveIconState(view));
+    const label = element('span', 'dialkit-action-label dialkit-morph');
     layer.append(mark);
-    if (label) {
-      morphText(label, view.label);
-      layer.append(label);
-    }
+    morphText(label, view.label);
+    layer.append(label);
     return { key: LIVE_KEY, layer, live: { icon: mark, label } };
   };
 
   /** Labelled buttons fill the row; icon-only ones are square and named by aria-label. */
   const setShape = (button: ActionButton, labelled: boolean, name: string) => {
-    if (labelled) {
-      button.node.dataset.wide = '';
-      button.node.removeAttribute('aria-label');
-    } else {
-      delete button.node.dataset.wide;
-      if (button.node.getAttribute('aria-label') !== name) button.node.setAttribute('aria-label', name);
-    }
+    button.node.toggleAttribute('data-wide', labelled);
+    if (button.node.getAttribute('aria-label') !== name) button.node.setAttribute('aria-label', name);
   };
 
   /**
-   * Save's live face updates in place. Any other change swaps icon and label as one
+   * Save and Copy update in place. Errors swap icon and label as one
    * group: two layers in one grid cell, only opacity, transform and filter move.
    */
-  const setFace = (button: ActionButton, view: SourceActionView, labelled: boolean, animate: boolean) => {
-    const live = isLive(button.node.dataset.action, view);
-    const key = live ? LIVE_KEY : labelled ? `${view.icon}|${view.label}` : view.icon;
+  const setFace = (button: ActionButton, view: SourceActionView, animate: boolean) => {
+    const copyAction = button === copy;
+    const live = isLive(view);
+    if (view.label === SAVE_LABEL || view.label === COPY_LABEL) {
+      view = { ...view, label: copyAction ? 'Copy' : 'Save' };
+    }
+
+    const key = live ? LIVE_KEY : `${view.icon}|${view.label}`;
     if (button.face?.key === key) {
       const parts = button.face.live;
       if (!parts) return;
-      setSaveIconState(parts.icon, saveIconState(view));
-      if (parts.label) morphText(parts.label, view.label, animate ? undefined : { duration: 0 });
+      if (copyAction) parts.icon.dataset.checked = String(view.icon === 'check');
+      else setSaveIconState(parts.icon, saveIconState(view));
+      morphText(parts.label, view.label, animate ? undefined : { duration: 0 });
       return;
     }
-    const face = renderFace(view, labelled, live);
+    const face = renderFace(view, live, copyAction);
     const next = face.layer;
     const prev = button.face?.layer;
     button.face = face;
@@ -167,12 +172,17 @@ export function mountSourceActions(host: HTMLElement, initial: SourceActionsProp
     else delete node.dataset.state;
   };
 
+  let rendered: ReturnType<SourceApplyControl['view']> | undefined;
   const render = (animate = true) => {
     if (destroyed) return;
     const view = control.view();
+    // A slider can publish many edits without changing either button. A writer
+    // connection change still forces a render to lay out the new set of buttons.
+    if (animate && view === rendered) return;
+    rendered = view;
     if (save) {
       setShape(save, wide, SAVE_LABEL);
-      setFace(save, view.save, wide, animate);
+      setFace(save, view.save, animate);
       setFlag(save.node, 'aria-disabled', view.save.disabled);
       setFlag(save.node, 'aria-busy', view.save.busy);
       setState(save.node, view.save.state);
@@ -181,7 +191,7 @@ export function mountSourceActions(host: HTMLElement, initial: SourceActionsProp
     // Copy is labelled only when it fills the toolbar alone. During an offer its name says what a click copies.
     const copyLabelled = wide && !save;
     setShape(copy, copyLabelled, view.copy.primary ? view.copy.title : COPY_LABEL);
-    setFace(copy, view.copy, copyLabelled, animate);
+    setFace(copy, view.copy, animate);
     setState(copy.node, view.copy.state);
     copy.node.dataset.fill = !save || view.copy.primary ? 'primary' : 'quiet';
     if (copy.node.title !== view.copy.title) copy.node.title = view.copy.title;

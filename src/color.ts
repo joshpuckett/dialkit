@@ -81,6 +81,13 @@ function number(value: string, percentScale = 1, hue = false): number | null {
   return unit === '%' ? n * percentScale / 100 : !unit ? n : null;
 }
 
+/** CSS angles require a unit except for zero. Return degrees without wrapping stop positions. */
+export function parseCssAngle(value: string): number | null {
+  const degrees = number(value, 1, true);
+  if (degrees === null || !Number.isFinite(degrees) || (degrees !== 0 && !/[a-z]$/i.test(value))) return null;
+  return degrees;
+}
+
 /** Absolute hex, RGB, HSL, OKLCH and Display P3 colors; no browser/DOM dependency. */
 export function parseColor(value: string): Color | null {
   const text = value.trim().toLowerCase();

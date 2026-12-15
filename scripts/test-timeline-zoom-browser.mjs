@@ -46,7 +46,7 @@ function view(page) {
 }
 
 try {
-  for (const framework of ["react", "solid", "vue", "svelte", "vanilla"]) {
+  for (const framework of ["react", "solid", "vue", "svelte", "lit", "vanilla"]) {
     const page = await browser.newPage();
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
@@ -93,9 +93,26 @@ try {
     );
     await page.locator(SCROLLER).waitFor({ state: "hidden" });
 
+    // A compact trigger still opens a menu wide enough for the full action.
+    await page.setViewportSize({ width: 390, height: 780 });
+    const toolbar = page.locator(".dialkit-timeline-actions");
+    await toolbar.getByRole("button", { name: "Rewind", exact: true }).click();
+    assert.ok(await toolbar.getByRole("button", { name: "Reset timeline" }).isDisabled());
+    await toolbar.getByRole("button", { name: "Versions", exact: true }).click();
+    const create = page.getByRole("menuitem", { name: "New version" });
+    await create.waitFor();
+    assert.ok(await create.evaluate(el => {
+      const menu = el.closest(".dialkit-preset-dropdown");
+      const rect = menu.getBoundingClientRect();
+      return rect.left >= 0 && rect.right <= innerWidth &&
+        el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight;
+    }), framework + " clips the New version action");
+    await create.click();
+    assert.equal(await toolbar.locator(".dialkit-preset-label").textContent(), "V2");
+
     assert.deepEqual(errors, []);
     await page.close();
-    console.log(`${framework}: Cmd/Ctrl-scroll timeline zoom checks passed`);
+    console.log(`${framework}: timeline zoom, transport and versions passed`);
   }
 } finally {
   await browser.close();

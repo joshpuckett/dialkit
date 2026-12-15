@@ -34,10 +34,12 @@ export function reconcileValues(
   controlsByPath: Map<string, ControlMeta>,
   previousDefaults?: Record<string, DialValue>
 ): Record<string, DialValue> {
-  const nextValues: Record<string, DialValue> = {};
-
-  for (const [path, defaultValue] of Object.entries(defaultValues)) {
-    nextValues[path] = cloneDialValue(preservedValue(
+  // Build the record in one operation. Adding hundreds of keys to {} one
+  // by one can leave it in dictionary mode, making every snapshot copy slow.
+  const entries = Object.entries(defaultValues);
+  for (const entry of entries) {
+    const [path, defaultValue] = entry;
+    entry[1] = cloneDialValue(preservedValue(
       previousValues[path],
       defaultValue,
       controlsByPath.get(path),
@@ -45,7 +47,7 @@ export function reconcileValues(
     ));
   }
 
-  return nextValues;
+  return Object.fromEntries(entries);
 }
 
 export function reconcilePresets(

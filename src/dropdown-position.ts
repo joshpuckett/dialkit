@@ -13,6 +13,7 @@ export type DropdownPositionOptions = {
   gap?: number;
   allowAbove?: boolean;
   width?: number;
+  minWidth?: number;
   maxHeight?: number;
   preferSide?: boolean;
   fixed?: boolean;
@@ -36,7 +37,7 @@ export function getDropdownPosition(
   const above = allowAbove && spaceBelow < dropdownHeight && spaceAbove > spaceBelow;
   let maxHeight = Math.min(options.maxHeight ?? 320, above ? spaceAbove : spaceBelow);
   const height = Math.min(dropdownHeight, maxHeight);
-  const width = Math.min(options.width ?? triggerRect.width, Math.max(0, viewportWidth - margin * 2));
+  const width = Math.min(Math.max(options.minWidth ?? 0, options.width ?? triggerRect.width), Math.max(0, viewportWidth - margin * 2));
   let left = Math.max(viewportLeft + margin, Math.min(triggerRect.left, viewportLeft + viewportWidth - width - margin));
   let top = Math.max(viewportTop + margin, above ? triggerRect.top - height - gap : triggerRect.bottom + gap);
 

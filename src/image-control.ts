@@ -97,9 +97,10 @@ export function mountImageControl(host: HTMLElement, initial: ImageControlProps,
   if (inline) trigger.style.display = 'none';
 
   const choices = () => imageOptions(props.options, uploaded, props.value);
+  const imageName = () => /\bimage$/i.test(props.label) ? props.label : `${props.label} image`;
   const render = () => {
     const selected = choices().find(item => item.value === props.value)?.label ?? 'No image';
-    const description = `Choose ${props.label.toLowerCase()} image: ${selected}`;
+    const description = `Choose ${imageName().toLowerCase()}: ${selected}`;
     if (label.textContent !== props.label) label.textContent = props.label;
     if (name.textContent !== selected) name.textContent = selected;
     if (trigger.getAttribute('aria-label') !== description) trigger.setAttribute('aria-label', description);
@@ -265,10 +266,10 @@ export function mountImageControl(host: HTMLElement, initial: ImageControlProps,
       }
     });
     updatePicker = () => {
-      popup?.setAttribute('aria-label', `${props.label} image picker`);
+      popup?.setAttribute('aria-label', `${imageName()} picker`);
       title.textContent = props.label;
       clear.hidden = !props.value;
-      clear.setAttribute('aria-label', `Remove ${props.label.toLowerCase()} image`);
+      clear.setAttribute('aria-label', `Remove ${imageName().toLowerCase()}`);
       const items = choices();
       empty.hidden = items.length > 0;
       grid.hidden = items.length === 0;

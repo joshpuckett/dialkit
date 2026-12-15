@@ -1,19 +1,24 @@
-import { DialStore, type ControlMeta, type DialValue, type PanelConfig } from '../store/DialStore';
+import { DialStore, type ControlMeta, type PanelConfig } from '../store/DialStore';
+import { currentRevision } from '../store/store';
+import type { ValueRevision } from '../store/changes';
 import { TimelineStore } from '../store/TimelineStore';
 import { TimelineUiStore } from '../store/TimelineUiStore';
 import { blockPanelDragClick, clampPanelOffset, getPanelCorner, getPanelDragHandle, getPanelDragOffset, getPanelDragStart, getPanelOriginX, getPanelOriginY, hasPanelDragMoved, type PanelDragOffset } from '../panel-drag';
 import { startPointerGesture, type StopGesture } from '../pointer-gesture';
-import { mountControlRenderer } from './ControlRenderer';
+import { renderControls } from './ControlRenderer';
+import { mountPanelTools, type PanelTools } from './panel-tools';
+import { mountSpeedButton } from './panel-buttons';
 import { addFloatingPanel, floatingPanelsChanged } from './floating-panels';
 import { mountFolder } from './folder';
 import { mountShortcutListener } from './shortcuts';
 import { mountTimelineToggleButton } from './timeline/toggle';
-import { element, placeNode, type Mounted } from './dom';
-import { mountVersionGallery, warnVersionsMenu, type DialVersions, type VersionGalleryProps } from '../versions/gallery';
+import { element, placeNode } from './dom';
+import { mountVersionGallery, warnVersionsMenu, type DialVersions } from '../versions/gallery';
 import { mountSourceActions } from '../source-actions';
+import { DEFAULT_THEME, type DialTheme } from '../theme';
+export type { DialTheme };
 export type DialPosition = 'top-right' | 'top-left' | 'bottom-right' | 'bottom-left';
 export type DialMode = 'popover' | 'inline';
-export type DialTheme = 'light' | 'dark' | 'system';
 export interface DialRootOptions {
   /** Where the root goes. Popover roots default to `document.body`; an inline root fills this element. */
   target?: HTMLElement;
@@ -60,13 +65,14 @@ interface PanelView {
   folder: Folder | null;
   body: HTMLElement | null;
   toolbar: ReturnType<typeof mountPanelToolbar> | null;
-  renderer: Mounted<Parameters<typeof mountControlRenderer>[1]> | null;
-  gallery: Mounted<VersionGalleryProps> | null;
+  renderer: ReturnType<typeof renderControls> | null;
+  tools: PanelTools | null;
+  gallery: ReturnType<typeof mountVersionGallery> | null;
   // What was last rendered, so a store notification that changes none of it writes nothing.
   name: string;
   open: boolean | undefined;
   controls: ControlMeta[] | null;
-  values: Record<string, DialValue> | null;
+  revision: ValueRevision | null;
   stop(): void;
 }
 
@@ -108,6 +114,7 @@ export function createDialRoot(initial: DialRootOptions = {}) {
   let timelineCount = 0;
   const views = new Map<string, PanelView>();
   let shellFolder: Folder | undefined;
+  let speed: ReturnType<typeof mountSpeedButton> | undefined;
   let placeholder: HTMLElement | undefined;
   let timelineToggle: { node: HTMLElement; stop(): void } | undefined;
 
@@ -136,7 +143,7 @@ export function createDialRoot(initial: DialRootOptions = {}) {
     root.dataset.mode = shell.dataset.mode = inline ? 'inline' : 'popover';
     setOffset(offset);
   };
-  root.dataset.theme = options.theme ?? 'system';
+  root.dataset.theme = options.theme ?? DEFAULT_THEME;
   applyMode();
 
   const isVisible = () => panels.length > 0 || timelineCount > 0;
@@ -204,17 +211,18 @@ export function createDialRoot(initial: DialRootOptions = {}) {
     const panel = DialStore.getPanel(view.id);
     if (!panel || !view.folder)
       return;
-    const values = DialStore.getValues(view.id);
-    if (panel.controls !== view.controls || values !== view.values) {
+    const revision = currentRevision(view.id);
+    if (panel.controls !== view.controls || revision !== view.revision) {
       view.controls = panel.controls;
-      view.values = values;
-      view.renderer?.update({ panelId: view.id, controls: panel.controls, values });
+      view.revision = revision;
+      view.renderer?.update({ panelId: view.id, controls: panel.controls, values: revision.values });
     }
     const open = openOf(view);
     if (panel.name !== view.name || open !== view.open) {
       view.name = panel.name;
       view.open = open;
       view.folder.update(folderProps(view));
+      view.tools?.attach(view.folder.header, panel.name);
     }
     if (view.role === 'root')
       settleOpen();
@@ -225,8 +233,8 @@ export function createDialRoot(initial: DialRootOptions = {}) {
     let view = views.get(panel.id);
     if (!view) {
       const created: PanelView = {
-        id: panel.id, role: null, host: null, folder: null, body: null, toolbar: null, renderer: null, gallery: null,
-        name: panel.name, open: undefined, controls: null, values: null,
+        id: panel.id, role: null, host: null, folder: null, body: null, toolbar: null, renderer: null, gallery: null, tools: null,
+        name: panel.name, open: undefined, controls: null, revision: null,
         stop: DialStore.subscribe(panel.id, () => syncView(created)),
       };
       views.set(panel.id, view = created);
@@ -241,14 +249,19 @@ export function createDialRoot(initial: DialRootOptions = {}) {
     view.open = openOf(view);
     view.toolbar?.destroy();
     view.folder = mountFolder(host, folderProps(view), view.body ? { body: view.body } : {});
+    view.folder.folder.classList.add('dialkit-panel-controls');
+    view.folder.toolbar.classList.add('dialkit-panel-actions');
     view.toolbar = mountPanelToolbar(view.folder.toolbar, panel.id, hookName());
+    view.tools ??= mountPanelTools(panel.id, view.folder.body);
+    view.tools.attach(view.folder.header, view.name);
+    if (view.gallery) placeNode(view.folder.toolbar, view.gallery.element);
     previous?.destroy();
     if (!view.body) {
       view.body = view.folder.body;
       view.controls = DialStore.getPanel(panel.id)?.controls ?? panel.controls;
-      view.values = DialStore.getValues(panel.id);
-      view.renderer = mountControlRenderer(view.body, { panelId: panel.id, controls: view.controls, values: view.values });
-      view.gallery = mountVersionGallery(view.body, { panelId: panel.id, theme: options.theme });
+      view.revision = currentRevision(panel.id);
+      view.renderer = renderControls(view.body, { panelId: panel.id, controls: view.controls, values: view.revision.values }, view.tools);
+      view.gallery = mountVersionGallery(view.folder.toolbar, { panelId: panel.id, theme: options.theme });
     }
     return view;
   }
@@ -256,6 +269,7 @@ export function createDialRoot(initial: DialRootOptions = {}) {
     view.stop();
     view.toolbar?.destroy();
     view.gallery?.destroy();
+    view.tools?.destroy();
     view.renderer?.destroy();
     view.folder?.destroy();
     views.delete(view.id);
@@ -263,6 +277,13 @@ export function createDialRoot(initial: DialRootOptions = {}) {
 
   /** The timeline toggle sits in whichever toolbar belongs to the root. */
   function syncTimelineToggle(host: HTMLElement | undefined) {
+    if (host) {
+      speed ??= mountSpeedButton();
+      if (speed.element.parentElement !== host) host.prepend(speed.element);
+    } else {
+      speed?.destroy();
+      speed = undefined;
+    }
     if (!host || !timelineCount) {
       timelineToggle?.stop();
       timelineToggle?.node.remove();
@@ -424,7 +445,7 @@ export function createDialRoot(initial: DialRootOptions = {}) {
       options = { ...previous, ...next };
       if (enabled())
         warnVersionsMenu(options.versions);
-      const theme = options.theme ?? 'system';
+      const theme = options.theme ?? DEFAULT_THEME;
       if (root.dataset.theme !== theme) {
         root.dataset.theme = theme;
         views.forEach(view => view.gallery?.update({ panelId: view.id, theme: options.theme }));

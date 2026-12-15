@@ -1,5 +1,5 @@
 import type { EasingConfig } from './store/DialStore';
-import { easingGuideEnd, easingHandleFromKey, fitEasingGraph, moveEasingHandle, normalizeEase, type BezierPoints, type GraphPoint } from './easing-geometry';
+import { easingHandleFromKey, fitEasingGraph, moveEasingHandle, normalizeEase, type BezierPoints, type GraphPoint } from './easing-geometry';
 import { startPointerGesture, type StopGesture } from './pointer-gesture';
 import { svg } from './vanilla/dom';
 
@@ -16,7 +16,7 @@ export function mountEasingVisualization(host: HTMLElement, initial: EasingVisua
   let props = initial;
   let value = normalizeEase(props.easing.ease);
   let width = 256;
-  let height = 180;
+  let height = 148;
   let drag: { handle: 0 | 1; x: number; y: number; scale: GraphPoint; ratioX: number; ratioY: number; value: BezierPoints } | undefined;
   let stopGesture: StopGesture | null = null;
   // What was last drawn, so an update that changes nothing writes nothing.
@@ -30,9 +30,8 @@ export function mountEasingVisualization(host: HTMLElement, initial: EasingVisua
     plot.append(node);
     return node;
   };
-  const reference = shape('line', 'dialkit-easing-reference');
-  const tangents = [shape('line', 'dialkit-easing-tangent'), shape('line', 'dialkit-easing-tangent')];
   const path = shape('path', 'dialkit-easing-curve');
+  const tangents = [shape('line', 'dialkit-easing-tangent'), shape('line', 'dialkit-easing-tangent')];
   const endpoints = [shape('circle', 'dialkit-easing-endpoint'), shape('circle', 'dialkit-easing-endpoint')];
   const help = document.createElement('span');
   help.className = 'dialkit-easing-instructions';
@@ -63,6 +62,7 @@ export function mountEasingVisualization(host: HTMLElement, initial: EasingVisua
           drag = undefined;
           stopGesture = null;
           delete button.dataset.dragging;
+          render();
         },
       });
       if (stopGesture) button.dataset.dragging = 'true';
@@ -91,17 +91,19 @@ export function mountEasingVisualization(host: HTMLElement, initial: EasingVisua
   }
 
   function render() {
-    const key = `${value.join(',')}|${width}x${height}|${props.onChange ? 1 : 0}`;
+    const key = `${drag ? "drag" : "idle"}|${value.join(',')}|${width}x${height}|${props.onChange ? 1 : 0}`;
     if (key === drawn) return;
     drawn = key;
-    const graph = fitEasingGraph(value, width, height);
-    plot.setAttribute('viewBox', `0 0 ${width} ${height}`);
-    line(reference, graph.start, graph.end);
+    const graph = fitEasingGraph(value, width, height, drag?.value);
+    const bounds = plot.viewBox.baseVal;
+    if (bounds.width !== width || bounds.height !== height) {
+      plot.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    }
     [graph.start, graph.end].forEach((point, index) => {
-      line(tangents[index], point, easingGuideEnd(point, graph.handles[index]));
+      line(tangents[index], point, graph.handles[index]);
       endpoints[index].setAttribute('cx', String(point.x));
       endpoints[index].setAttribute('cy', String(point.y));
-      endpoints[index].setAttribute('r', '2.5');
+      endpoints[index].setAttribute('r', '1.25');
       const button = handles[index];
       button.style.left = `${graph.handles[index].x / width * 100}%`;
       button.style.top = `${graph.handles[index].y / height * 100}%`;

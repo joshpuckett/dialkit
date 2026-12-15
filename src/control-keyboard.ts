@@ -1,7 +1,9 @@
+import { cleanNumber } from './numeric';
+
 export type KeyEvent = Pick<KeyboardEvent, 'key' | 'shiftKey' | 'altKey' | 'metaKey' | 'ctrlKey' | 'target' | 'currentTarget' | 'preventDefault' | 'stopPropagation'>;
 
-/** Keyboard steps are relative to the range minimum, including fractional ranges. */
-export function sliderKeyValue(key: string, value: number, min: number, max: number, step: number, shift = false): number | undefined {
+/** The grid starts at min unless the control supplies a different snapping origin. */
+export function sliderKeyValue(key: string, value: number, min: number, max: number, step: number, shift = false, origin = min): number | undefined {
   if (key === 'Home') return min;
   if (key === 'End') return max;
   const direction = ['ArrowRight', 'ArrowUp', 'PageUp'].includes(key) ? 1
@@ -9,15 +11,15 @@ export function sliderKeyValue(key: string, value: number, min: number, max: num
   if (!direction) return undefined;
   if (!(step > 0) || max <= min) return min;
   const amount = (key.startsWith('Page') || shift) ? 10 : 1;
-  const position = (value - min) / step;
+  const position = (value - origin) / step;
   const nextStep = direction > 0 ? Math.floor(position + 1e-9) + amount : Math.ceil(position - 1e-9) - amount;
-  const next = min + nextStep * step;
-  return Math.max(min, Math.min(max, Number(next.toPrecision(14))));
+  const next = origin + nextStep * step;
+  return Math.max(min, Math.min(max, cleanNumber(next)));
 }
 
-export function handleSliderKey(event: KeyEvent, value: number, min: number, max: number, step: number, change: (value: number) => void, edit: () => void): void {
+export function handleSliderKey(event: KeyEvent, value: number, min: number, max: number, step: number, change: (value: number) => void, edit: () => void, origin = min): void {
   if (event.target !== event.currentTarget || event.altKey || event.metaKey || event.ctrlKey) return;
-  const next = sliderKeyValue(event.key, value, min, max, step, event.shiftKey);
+  const next = sliderKeyValue(event.key, value, min, max, step, event.shiftKey, origin);
   if (next === undefined && event.key !== 'Enter') return;
   event.preventDefault();
   event.stopPropagation();

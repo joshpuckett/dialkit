@@ -1,5 +1,8 @@
+import type { ControlSpec, MonitorConfig, ValueControlConfig, ValueOfControl, VectorValue } from '../value-controls';
 import type { DialPadConfig, DialPadValue } from '../dial-pad';
+import type { PathConfig } from '../path';
 export type { DialPadAxis, DialPadConfig, DialPadValue } from '../dial-pad';
+export type { PathConfig, PathValue } from '../path';
 
 // The public vocabulary of the panel store: what a config may declare, what a
 // panel holds, and the options a registration takes.
@@ -37,7 +40,12 @@ export type SelectConfig = {
 export type ColorConfig = {
   type: 'color';
   default?: string;
+  /** Set to false for properties such as text color that only accept solid colors. */
+  allowGradient?: boolean;
 };
+
+/** @deprecated Use a CSS gradient string or a color config. Both render the color picker. */
+export type GradientConfig = { type: 'gradient'; default?: string };
 
 export type ImageOption = string | { value: string; label: string };
 
@@ -55,14 +63,17 @@ export type TextConfig = {
   placeholder?: string;
 };
 
-export type DialValue = number | boolean | string | SpringConfig | EasingConfig | ActionConfig | SelectConfig | ColorConfig | ImageConfig | TextConfig | DialPadConfig | DialPadValue;
+type BaseValue = number | boolean | string | SpringConfig | EasingConfig | ActionConfig | SelectConfig | ColorConfig | GradientConfig | ImageConfig | TextConfig | PathConfig | DialPadConfig | DialPadValue;
+
+export type DialValue = BaseValue | VectorValue | ValueControlConfig;
 
 export type DialConfig = {
-  [key: string]: DialValue | [number, number, number, number?] | DialConfig;
+  [key: string]: BaseValue | ControlSpec | [number, number, number, number?] | DialConfig;
 };
 
 export type ResolvedValues<T extends DialConfig> = {
-  [K in keyof T]: T[K] extends [number, number, number, number?]
+  [K in keyof T as K extends '_collapsed' ? never : T[K] extends MonitorConfig ? never : K]: T[K] extends ValueControlConfig ? ValueOfControl<T[K]>
+    : T[K] extends [number, number, number, number?]
     ? number
     : T[K] extends SpringConfig
       ? TransitionConfig
@@ -70,9 +81,9 @@ export type ResolvedValues<T extends DialConfig> = {
         ? TransitionConfig
         : T[K] extends SelectConfig
           ? string
-          : T[K] extends ColorConfig | ImageConfig
+          : T[K] extends ColorConfig | GradientConfig | ImageConfig
             ? string
-            : T[K] extends TextConfig
+            : T[K] extends TextConfig | PathConfig
               ? string
               : T[K] extends DialPadConfig
                 ? DialPadValue
@@ -82,13 +93,14 @@ export type ResolvedValues<T extends DialConfig> = {
 };
 
 export type DialKitValueUpdates<T extends DialConfig> = {
-  [K in keyof T as K extends '_collapsed' ? never : K]?: T[K] extends [number, number, number, number?]
+  [K in keyof T as K extends '_collapsed' ? never : T[K] extends MonitorConfig ? never : K]?: T[K] extends ValueControlConfig ? ValueOfControl<T[K]>
+    : T[K] extends [number, number, number, number?]
     ? number
     : T[K] extends SpringConfig | EasingConfig
       ? TransitionConfig
       : T[K] extends ActionConfig
         ? never
-        : T[K] extends SelectConfig | ColorConfig | ImageConfig | TextConfig
+        : T[K] extends SelectConfig | ColorConfig | GradientConfig | ImageConfig | TextConfig | PathConfig
           ? string
           : T[K] extends DialPadConfig
             ? DialPadValue
@@ -108,7 +120,7 @@ export type ShortcutConfig = {
 };
 
 export type ControlMeta = {
-  type: 'slider' | 'toggle' | 'transition' | 'folder' | 'action' | 'select' | 'color' | 'image' | 'text' | 'pad';
+  type: 'slider' | 'toggle' | 'transition' | 'folder' | 'action' | 'select' | 'color' | 'image' | 'text' | 'path' | 'pad' | ControlSpec['type'];
   path: string;
   label: string;
   min?: number;
@@ -119,6 +131,9 @@ export type ControlMeta = {
   options?: (string | { value: string; label: string })[];
   placeholder?: string;
   pad?: DialPadConfig;
+  pathConfig?: PathConfig;
+  allowGradient?: boolean;
+  spec?: ControlSpec;
   shortcut?: ShortcutConfig;
 };
 
@@ -157,4 +172,6 @@ export type DialStorePanelOptions = {
    * controls (see `release` in the store).
    */
   adoptByName?: boolean;
+  /** @internal Monitors read the latest committed callbacks even when the data shape hasn't changed. */
+  currentConfig?: () => DialConfig;
 };

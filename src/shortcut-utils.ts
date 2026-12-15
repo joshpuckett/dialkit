@@ -4,6 +4,7 @@ import { DialStore } from './store/DialStore';
 import type { ControlMeta, ShortcutConfig } from './store/DialStore';
 import { callListeners, pageSingleton } from './store/shared';
 import { getActiveElement } from './dom-root';
+import { isLocked, rejectLocked } from './vanilla/locks';
 
 // ── Math helpers ──
 
@@ -188,7 +189,8 @@ function listenForShortcuts(): () => void {
   const sliderTarget = (modifier: string | undefined, ...interactions: string[]) => {
     for (const key of held.values()) {
       const target = DialStore.resolveShortcutTarget(key, modifier);
-      if (target?.control.type === 'slider' && interactions.includes(target.control.shortcut?.interaction ?? 'scroll')) {
+      if (target?.control.type === 'slider' && !isLocked(target.panelId, target.path)
+        && interactions.includes(target.control.shortcut?.interaction ?? 'scroll')) {
         return target;
       }
     }
@@ -205,7 +207,7 @@ function listenForShortcuts(): () => void {
   const refreshActive = (modifier: string | undefined) => {
     for (const key of held.values()) {
       const target = DialStore.resolveShortcutTarget(key, modifier);
-      if (target) {
+      if (target && !isLocked(target.panelId, target.path)) {
         setActiveShortcut({ panelId: target.panelId, path: target.path });
         return;
       }
@@ -229,11 +231,16 @@ function listenForShortcuts(): () => void {
       refreshActive(modifier);
       return;
     }
+    const target = DialStore.resolveShortcutTarget(key, modifier);
+    if (target && isLocked(target.panelId, target.path)) {
+      event.preventDefault();
+      if (!event.repeat) rejectLocked(target.panelId, target.path);
+      return;
+    }
     const physical = event.code || key;
     const wasHeld = held.has(physical);
     held.set(physical, key);
     refreshActive(modifier);
-    const target = DialStore.resolveShortcutTarget(key, modifier);
     if (target?.control.type === 'toggle' && !wasHeld && !event.repeat) {
       DialStore.updateValue(target.panelId, target.path, !DialStore.getValue(target.panelId, target.path));
     }
@@ -253,7 +260,8 @@ function listenForShortcuts(): () => void {
   const wheel = (event: WheelEvent) => {
     if (isInputFocused()) return;
     const target = sliderTarget(getActiveModifier(event), 'scroll')
-      ?? DialStore.resolveScrollOnlyTargets().find((candidate) => candidate.control.type === 'slider');
+      ?? DialStore.resolveScrollOnlyTargets().find((candidate) =>
+        candidate.control.type === 'slider' && !isLocked(candidate.panelId, candidate.path));
     if (!target) return;
     event.preventDefault();
     nudge(target, event.deltaY > 0 ? -1 : 1);

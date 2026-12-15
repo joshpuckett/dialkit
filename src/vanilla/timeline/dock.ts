@@ -7,7 +7,7 @@ import { TimelineUiStore } from '../../store/TimelineUiStore';
 import { startPointerGesture, type StopGesture } from '../../pointer-gesture';
 import { clampDockHeight, resizeDockFromKey } from '../../timeline/adapter';
 import { element } from '../dom';
-import type { DialTheme } from '../DialRoot';
+import { DEFAULT_THEME, type DialTheme } from '../../theme';
 import { keepDockClearOfPanels } from './clearance';
 import { DEFAULT_DOCK_MAX_HEIGHT } from './model';
 import { mountTimelineSection, type TimelineSection, type TimelineSectionHost } from './section';
@@ -46,7 +46,7 @@ export function createDialTimelineRoot(initial: DialTimelineOptions = {}): DialT
   let destroyed = false;
   let active: ActiveDock | null = null;
   const root = element('div', 'dialkit-root dialkit-timeline');
-  root.dataset.theme = options.theme ?? 'system';
+  const theme = () => options.theme ?? DEFAULT_THEME;
   root.hidden = true;
   const visibilityId = Symbol('dialkit-timeline-visibility');
   const controller = () => ({ visible: options.visible, defaultVisible: options.defaultVisible ?? true, onVisibilityChange: options.onVisibilityChange });
@@ -90,7 +90,7 @@ export function createDialTimelineRoot(initial: DialTimelineOptions = {}): DialT
     const sections = new Map<string, TimelineSection>();
     const leaving = new Set<string>();
     const sectionHost: TimelineSectionHost = {
-      theme: () => options.theme ?? 'system',
+      theme,
       hookName: () => options.hookName ?? 'createDialTimeline',
       onEditorOpen(opened) {
         sections.forEach((section) => {
@@ -185,7 +185,7 @@ export function createDialTimelineRoot(initial: DialTimelineOptions = {}): DialT
   }
 
   function sync(previous?: DialTimelineOptions) {
-    root.dataset.theme = options.theme ?? 'system';
+    root.dataset.theme = theme();
     if (options.productionEnabled === false) {
       active?.stop();
       active = null;

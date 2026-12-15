@@ -1,6 +1,7 @@
 import { defineComponent, h, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { createDialRoot, type DialMode, type DialPosition, type DialTheme, type DialVersions } from '../../vanilla/index';
 import { isDevDefault } from '../../env';
+import { DEFAULT_THEME } from '../../theme';
 import { HOST_STYLE } from '../island';
 
 export type { DialPosition, DialMode, DialTheme };
@@ -26,7 +27,7 @@ export const DialRoot = defineComponent({
     },
     theme: {
       type: String as () => DialTheme,
-      default: 'system',
+      default: DEFAULT_THEME,
     },
     productionEnabled: {
       type: Boolean,

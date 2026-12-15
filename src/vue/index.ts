@@ -2,6 +2,8 @@ export { useDialKit, useDialKitController } from './useDialKit';
 export type { DialKitController, UseDialOptions } from './useDialKit';
 export { useDialTimeline } from './useDialTimeline';
 export type { UseDialTimelineOptions } from './useDialTimeline';
+export { TimelineStore } from '../store/TimelineStore';
+export type { TimelineMeta, TimelineClipMeta, TimelineClipTrackMeta, TimelineTransport } from '../store/TimelineStore';
 export type {
   DialTimelineValues,
   TimelineClipConfig,
@@ -41,6 +43,7 @@ export {
   ColorControl,
   ImageControl,
   DialPad,
+  PathControl,
   PresetManager,
   VersionGallery,
   ControlRenderer,
@@ -69,4 +72,10 @@ export type {
   ControlMeta,
   PanelConfig,
   ShortcutConfig,
+} from '../store/DialStore';
+
+export type {
+  RangeConfig, RangeValue, AngleConfig, VectorConfig, VectorValue, GradientConfig,
+  ProgressConfig, SeedConfig, StepperConfig, AnchorConfig, AnchorValue, MonitorConfig,
+  PathConfig, PathValue,
 } from '../store/DialStore';

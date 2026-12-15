@@ -97,17 +97,18 @@ export function createDialKitController<T extends DialConfig>(
 
 /** A stable object over the latest values. Reads follow the config's current
  * shape, so a control added after creation shows up on it too. */
-function reactiveValues(config: DialConfig, getValues: () => unknown, prefix = ''): unknown {
+function reactiveValues(config: DialConfig, getValues: () => unknown, parents: string[] = []): unknown {
   const folders = new Map<string, unknown>();
   const current = (): object => {
-    const value = prefix ? getPathValue(getValues(), prefix) : getValues();
+    const value = getPathValue(getValues(), parents);
     return typeof value === 'object' && value !== null ? value : {};
   };
 
   return new Proxy({}, {
     get(_target, key) {
       if (typeof key !== 'string') return undefined;
-      const path = prefix ? `${prefix}.${key}` : key;
+      // Resolved snapshots keep the authored keys, including literal dots.
+      const path = [...parents, key];
       const configValue = getPathValue(config, path);
       if (typeof configValue === 'object' && configValue !== null && !isLeafConfigValue(configValue)) {
         if (!folders.has(key)) folders.set(key, reactiveValues(config, getValues, path));
@@ -127,8 +128,8 @@ function reactiveValues(config: DialConfig, getValues: () => unknown, prefix = '
   });
 }
 
-function getPathValue(source: unknown, path: string): unknown {
-  return path.split('.').reduce<unknown>((value, segment) => {
+function getPathValue(source: unknown, path: string[]): unknown {
+  return path.reduce<unknown>((value, segment) => {
     if (typeof value !== 'object' || value === null) return undefined;
     return (value as Record<string, unknown>)[segment];
   }, source);

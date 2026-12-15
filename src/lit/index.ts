@@ -28,6 +28,8 @@ export { mountImageControl } from '../image-control';
 export type { ImageControlProps } from '../image-control';
 export { mountDialPad } from '../dial-pad-control';
 export type { DialPadProps } from '../dial-pad-control';
+export { mountPathControl } from '../path-control';
+export type { PathControlProps } from '../path-control';
 export { mountEasingVisualization } from '../easing-control';
 export type { EasingVisualizationProps } from '../easing-control';
 export { mountShortcutListener } from '../vanilla/shortcuts';
@@ -38,3 +40,9 @@ export { formatClock } from '../timeline-core';
 export { TimelineStore } from '../store/TimelineStore';
 export type { TimelineMeta, TimelineClipMeta, TimelineClipTrackMeta, TimelineTransport } from '../store/TimelineStore';
 export type { TimelineClipConfig, TimelineClipCss, TimelineClipLoop, TimelineConfig, TimelineClipValues, TimelineGroupConfig, TimelineGroupValues, TimelinePropConfig, TimelinePropStepConfig, TimelineStepConfig, TimelineStepValues, DialTimelineValues } from '../timeline';
+
+export type {
+  RangeConfig, RangeValue, AngleConfig, VectorConfig, VectorValue, GradientConfig,
+  ProgressConfig, SeedConfig, StepperConfig, AnchorConfig, AnchorValue, MonitorConfig,
+  PathConfig, PathValue,
+} from '../store/DialStore';

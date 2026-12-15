@@ -3,6 +3,7 @@ import { createDialRoot, type DialMode, type DialPosition, type DialTheme } from
 import { createDialTimelineRoot, type DialTimelineHandle } from '../vanilla/DialTimeline';
 import type { DialVersions } from '../versions/gallery';
 import { isDevDefault } from '../env';
+import { DEFAULT_THEME } from '../theme';
 import { ensureDocumentStyles, ensureShadowStyles } from './styles';
 
 export type { DialMode, DialPosition, DialTheme, DialVersions };
@@ -52,7 +53,7 @@ export class DialRoot extends ReactiveElement {
     super();
     this.position = 'top-right';
     this.mode = 'popover';
-    this.theme = 'system';
+    this.theme = DEFAULT_THEME;
     this.versions = undefined;
     this.defaultOpen = true;
     this.productionEnabled = isDevDefault;
@@ -129,7 +130,7 @@ export class DialTimeline extends ReactiveElement {
 
   constructor() {
     super();
-    this.theme = 'system';
+    this.theme = DEFAULT_THEME;
     this.visible = undefined;
     this.defaultVisible = true;
     this.defaultOpen = true;

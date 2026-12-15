@@ -1,7 +1,10 @@
-import { createEffect, onCleanup, createUniqueId, untrack, type Accessor } from 'solid-js';
+import { batch, createEffect, onCleanup, createUniqueId, untrack, type Accessor } from 'solid-js';
 import { isServer } from 'solid-js/web';
 import { createStore, reconcile } from 'solid-js/store';
-import { cloneDialValue, createPanelBinding } from '../store/DialStore';
+import { cloneDialValue } from '../store/DialStore';
+import { bindPanel } from '../store/binding';
+import { editedPaths } from '../store/changes';
+import { currentRevision } from '../store/store';
 import type {
   DialConfig,
   DialKitPersistOptions,
@@ -51,7 +54,7 @@ export function createDialKitController<T extends DialConfig>(
     shortcuts: options?.shortcuts,
     onAction: (action: string) => options?.onAction?.(action),
   });
-  const binding = createPanelBinding<T>({
+  const { binding, read } = bindPanel<T>({
     // Not derived from the name: renaming a panel must not discard its tuned values.
     id: options?.id ?? `dialkit-${id}`,
     retainOnUnmount: options?.id !== undefined,
@@ -63,20 +66,33 @@ export function createDialKitController<T extends DialConfig>(
     options: untrack(currentOptions),
   });
 
-  // reconcile mutates what the Solid store holds, so the store only ever gets
-  // copies, never objects shared with the config or DialStore.
-  const readValues = () => cloneDialValue(binding.getValues());
-
-  // Resolved values live in a store so consumers reading `values().someKey`
-  // subscribe to that key alone; reconcile diffs each snapshot from the
-  // external DialStore instead of replacing the whole object.
-  const [values, setValues] = createStore(readValues());
+  // Solid mutates its own copy. An ordinary edit reconciles only the affected
+  // leaves, keeping nested proxies (e.g. a pad or easing) live for consumers.
+  const initial = untrack(read);
+  const [values, setValues] = createStore(cloneDialValue(initial.values));
 
   if (!isServer) {
-    // Subscribe at setup so the notify fired on connecting syncs
-    // persisted/preset values into the store without a manual copy.
+    let { revision, locations } = initial;
+    // Solid's path overloads expect literal keys. These paths come from the
+    // resolved config, including keys that themselves contain a dot.
+    const setPath = setValues as unknown as (...args: [...string[], unknown]) => void;
     onCleanup(binding.subscribe(() => {
-      setValues(reconcile(untrack(readValues)));
+      const next = currentRevision(binding.id);
+      if (revision === next) return;
+      const paths = editedPaths(revision, next);
+      revision = next;
+      if (paths && paths.every(path => locations.get(path))) {
+        batch(() => {
+          for (const path of paths) {
+            const value = next.values[path];
+            setPath(...locations.get(path)!, typeof value === 'object' ? reconcile(cloneDialValue(value)) : value);
+          }
+        });
+      } else {
+        const snapshot = untrack(read);
+        locations = snapshot.locations;
+        setValues(reconcile(cloneDialValue(snapshot.values)));
+      }
     }));
   }
 

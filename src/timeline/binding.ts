@@ -1,12 +1,14 @@
 import { createPanelBinding } from '../store/DialStore';
+import { callListeners } from '../store/shared';
+import { currentRevision } from '../store/store';
 import type { DialConfig, DialValue } from '../store/DialStore';
 import { TimelineStore } from '../store/TimelineStore';
-import type { TimelineTransport } from '../store/TimelineStore';
 import { computeStaticTimeline, parseTimelineConfig } from '../timeline-core';
-import type { DialTimelineValues, ParsedTimeline, TimelineConfig, TimelineStaticState } from '../timeline-core';
+import type { DialTimelineValues, ParsedTimeline, TimelineConfig } from '../timeline-core';
 import {
   buildTimelineMeta,
-  buildTimelineValues,
+  sampleFrame,
+  type TimelineFrame,
   resolveTimelineLoop,
   type DialTimelineOptions,
   type TimelineActions,
@@ -121,7 +123,7 @@ export function createTimelineBinding<T extends TimelineConfig>(init: TimelineBi
    * when they are read from the store.
    */
   let lastValues: Record<string, DialValue> | undefined;
-  let cache: { timeline: TimelineStaticState; transport: TimelineTransport; loopStart: number; values: DialTimelineValues<T> } | undefined;
+  let cache: TimelineFrame<T> | undefined;
   const listeners = new Set<() => void>();
   let emitted = false;
   /** Set when the clip values' notification has handed the transport the current meta. */
@@ -151,12 +153,12 @@ export function createTimelineBinding<T extends TimelineConfig>(init: TimelineBi
    * duration is the one the transport, the dock and the values all get.
    * The compilation is shared (see `computeStaticTimeline`): asking again costs a lookup.
    */
-  const timeline = () => computeStaticTimeline(parsed, lastValues ?? panel.getFlatValues());
+  const timeline = () => computeStaticTimeline(parsed, lastValues ?? currentRevision(id).values);
   const meta = () => buildTimelineMeta(id, name, timeline().duration, parsed, options.loop);
 
   function emit(): void {
     emitted = true;
-    listeners.forEach((listener) => listener());
+    callListeners(listeners);
   }
 
   function stage(next: TimelineBindingUpdate<T>, how: { force?: boolean } = {}): void {
@@ -252,7 +254,7 @@ export function createTimelineBinding<T extends TimelineConfig>(init: TimelineBi
           timeline: compiled,
           transport,
           loopStart,
-          values: buildTimelineValues<T>(compiled.clips, transport, compiled.duration, loopStart, actions),
+          values: sampleFrame<T>(compiled, transport, loopStart, actions, cache),
         };
       }
       return cache.values;

@@ -24,10 +24,6 @@ export function observeTextSize(input: HTMLTextAreaElement): { update: () => voi
     const lineHeight = parseFloat(style.lineHeight);
     const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
     const border = parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
-    // Reserve the scrollbar from the first line, placing it in the row's end
-    // padding so values keep the same right edge with or without overflow.
-    const gutter = Math.max(0, input.offsetWidth - input.clientWidth - border);
-    row.style.setProperty('--dial-text-gutter', `${gutter}px`);
     mirror.style.width = style.width;
     mirror.value = input.value || input.placeholder;
     const minimum = lineHeight + padding + border;
@@ -74,7 +70,6 @@ export function observeTextSize(input: HTMLTextAreaElement): { update: () => voi
       mirror.remove();
       row.removeAttribute('data-autosized');
       row.style.removeProperty('height');
-      row.style.removeProperty('--dial-text-gutter');
     },
   };
 }

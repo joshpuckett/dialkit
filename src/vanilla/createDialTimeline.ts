@@ -1,4 +1,5 @@
 import { createTimelineBinding, type DialTimelineOptions, type DialTimelineValues, type TimelineConfig } from '../timeline';
+import { callListeners } from '../store/shared';
 export type CreateDialTimelineOptions = DialTimelineOptions;
 /** Options `updateConfig` can change. A key set to undefined clears that option. */
 export interface DialTimelineUpdateOptions extends Omit<DialTimelineOptions, 'id'> {
@@ -33,7 +34,7 @@ export function createDialTimeline<T extends TimelineConfig>(name: string, confi
     if (!listeners.size)
       return;
     const values = binding.getValues();
-    listeners.forEach(listener => listener(values));
+    callListeners(listeners, values);
   });
   return {
     id,
@@ -50,9 +51,17 @@ export function createDialTimeline<T extends TimelineConfig>(name: string, confi
       if (destroyed)
         return () => {
         };
+      const existing = listeners.has(listener);
       listeners.add(listener);
-      if (immediate)
-        listener(binding.getValues());
+      if (immediate) {
+        try {
+          listener(binding.getValues());
+        } catch (error) {
+          // A failed setup must leave any earlier subscription intact.
+          if (!existing) listeners.delete(listener);
+          throw error;
+        }
+      }
       return () => {
         listeners.delete(listener);
       };

@@ -3,7 +3,10 @@ import { Plan, skip, fmtNumber, fmtString, fmtLiteral, fmtKey, quoteOf, objectQu
 import { derefNode, evalStatic, findKey, hasUnknown, keyName, unwrap, UNKNOWN, children, lookupBinding, refIndex, isTopLevel, enclosingBindings, keyPathTo, memberPathOf, lineOf, type Binding, type CallSite, type Loader, type Mod, type N, type Ref, type Static } from './module';
 import { isNum, isObj } from './guards';
 import type { ApplyEdit, Strategy, WireControl } from './types';
+import { controlInitial, isValueControl, normalizeControl, valueControlFields, valueControlTypes, type ValueControlConfig } from '../value-controls';
 import { snapPadAxis } from '../dial-pad';
+import { defaultPath, isPathConfig, normalizePath } from '../path';
+import { acceptsFill, DEFAULT_GRADIENT, isColorValue } from '../gradient';
 
 export interface Outcome { strategy: Strategy; note?: string }
 
@@ -156,9 +159,15 @@ export function controlDefault(v: Static): Static {
   }
   if (!isObj(v)) return UNKNOWN;
   const pick = (k: string, fallback: Static) => (v[k] === UNKNOWN ? UNKNOWN : v[k] ?? fallback);
+  if (isValueControl(v.type)) {
+    if (hasUnknown(v)) return UNKNOWN;
+    try { return controlInitial(v as ValueControlConfig); } catch { return UNKNOWN; }
+  }
+  if (isPathConfig(v)) return hasUnknown(v) ? UNKNOWN : defaultPath(v);
   switch (v.type) {
     case 'select': return pick('default', firstOption(v.options));
     case 'color': return pick('default', '#000000');
+    case 'gradient': return pick('default', DEFAULT_GRADIENT);
     case 'image': return pick('default', v.options === undefined ? '' : firstOption(v.options));
     case 'text': return pick('default', '');
     case 'pad': {
@@ -234,7 +243,7 @@ export function validTransition(v: unknown, needEasingDuration: boolean): Record
 const isOption = (o: unknown) => typeof o === 'string' || (isObj(o) && typeof o.value === 'string' && (o.label === undefined || typeof o.label === 'string'));
 
 /** Every control type the page may send; validate() decides what each accepts. The plugin defers to this list. */
-export const CONTROL_TYPES = ['slider', 'toggle', 'text', 'color', 'select', 'image', 'pad', 'transition', 'action', 'folder'] as const;
+export const CONTROL_TYPES = ['slider', 'toggle', 'text', 'color', 'select', 'image', 'path', 'pad', 'transition', 'action', 'folder', ...valueControlTypes] as const;
 
 export function validate(edit: ApplyEdit): void {
   const { value: v, control: c } = edit;
@@ -248,11 +257,26 @@ export function validate(edit: ApplyEdit): void {
     const labels = c.pad.labels;
     if (!isObj(c.pad) || !axis(c.pad.x) || !axis(c.pad.y) || (labels !== undefined && (!isObj(labels) || Object.entries(labels).some(([k, x]) => !['x', 'y'].includes(k) || typeof x !== 'string')))) skip('malformed pad config');
   }
+  if (isValueControl(c.type)) {
+    const spec = c.spec ?? { type: c.type, default: edit.expected } as ValueControlConfig;
+    if (spec.type !== c.type) skip('mismatched control declaration');
+    let normalized;
+    try { normalized = normalizeControl(spec, v); } catch { skip('invalid control limits'); }
+    if (normalized === undefined || !near(normalized, v)) skip('invalid control value');
+    return;
+  }
   switch (c.type) {
     case 'slider': if (!isNum(v)) skip('the value is not a finite number'); break;
     case 'toggle': if (typeof v !== 'boolean') skip('the value is not a boolean'); break;
+    case 'path': {
+      const spec = c.pathConfig ?? { type: 'path' };
+      if (!isPathConfig(spec) || (spec.canvas !== undefined && typeof spec.canvas !== 'string') || [spec.width, spec.height].some(n => n !== undefined && (!isNum(n) || n <= 0))) skip('malformed path config');
+      if (normalizePath(spec, v) === undefined) skip('invalid cubic path');
+      break;
+    }
     case 'text': case 'color': case 'select': case 'image':
       if (typeof v !== 'string') skip('the value is not a string');
+      if (c.type === 'color' && !acceptsFill(v, c.allowGradient)) skip('invalid color or gradient');
       if (c.type === 'image' && /^\s*data:/i.test(v as string)) skip('uploaded images (data: URLs) are not written into source');
       if (c.type === 'select' && Array.isArray(c.options) && !c.options.some((o) => (isObj(o) ? o.value : o) === v)) skip('the value is not one of the select options');
       break;
@@ -270,7 +294,6 @@ export function sliderDecimals(c: WireControl): number {
   return decimalsForStep(c.step ?? 0.01, c.min ?? 0, c.max ?? 0);
 }
 const TRANSITION_DECIMALS = 4;
-const isColorLike = (s: string) => /^\s*(#[\da-f]{3,8}|(oklch|rgba?|hsla?|color)\(.*\))\s*$/i.test(s) || s.trim().toLowerCase() === 'transparent';
 
 const KEY_ORDER = ['type', 'duration', 'visualDuration', 'bounce', 'stiffness', 'damping', 'mass', 'ease'];
 function transitionParts(t: Record<string, unknown>, q: string, typeText?: string): string[] {
@@ -292,6 +315,11 @@ function padAxisText(axis: unknown, v: number, q: string): string {
 export function synthDecl(c: WireControl, v: unknown, q: string, asConst: boolean): string {
   const type = (t: string) => `type: ${fmtString(t, q)}${asConst ? ' as const' : ''}`;
   const obj = (t: string, rest: Record<string, unknown>) => `{ ${[type(t), ...Object.entries(rest).filter(([, x]) => x !== undefined).map(([k, x]) => `${k}: ${fmtLiteral(x, q)}`)].join(', ')} }`;
+  if (isValueControl(c.type)) {
+    const fields: Record<string, unknown> = { default: v };
+    for (const key of valueControlFields[c.type]) fields[key] = (c.spec as Record<string, unknown> | undefined)?.[key];
+    return obj(c.type, fields);
+  }
   switch (c.type) {
     case 'slider': {
       if (!isNum(c.min) || !isNum(c.max)) return skip('the page did not send the slider range');
@@ -302,7 +330,8 @@ export function synthDecl(c: WireControl, v: unknown, q: string, asConst: boolea
     }
     case 'toggle': return String(v);
     case 'text': return obj('text', { default: v, placeholder: c.placeholder });
-    case 'color': return obj('color', { default: v });
+    case 'path': return obj('path', { default: v, width: c.pathConfig?.width, height: c.pathConfig?.height, canvas: c.pathConfig?.canvas });
+    case 'color': return obj('color', { default: v, allowGradient: c.allowGradient });
     case 'select':
       if (!Array.isArray(c.options)) return skip('the page did not send the select options');
       return obj('select', { options: c.options, default: v });
@@ -584,6 +613,7 @@ export function sourceKinds(loader: Loader, mod: Mod, node: N, depth = 0): Set<s
   if (!isObj(v)) return new Set(['none']);
   if (v.type === UNKNOWN) return null;
   if (v.type === 'spring' || v.type === 'easing') return new Set(['transition']);
+  if (v.type === 'gradient') return new Set(['color']);
   if (typeof v.type === 'string' && (CONTROL_TYPES as readonly string[]).includes(v.type)) return new Set([v.type]);
   return new Set(['folder']);
 }
@@ -614,6 +644,33 @@ function declare(ctx: Ctx, plan: Plan, pos: Ref, edit: ApplyEdit, chain: Ref[], 
   const node = comp.node, mod = comp.mod;
   const num = (decimals: number) => (raw?: string) => fmtNumber(v, decimals, raw);
   const str = (s: string) => (_raw?: string, quote?: string) => fmtString(s, quote ?? q);
+  if (isValueControl(c.type) || c.type === 'path') {
+    if (node.type !== 'ObjectExpression') return skip(CHANGED);
+    if (!Array.isArray(v)) return writeDefault(ctx, plan, { mod, node }, v as string | number, comp.chain);
+    const hit = findKey(ctx.loader, mod, node, 'default');
+    if (hit.where !== 'prop') {
+      plan.insert(mod, node, 'default', fmtLiteral(v, q), lastPropOf(mod, node, ['type']));
+      return { strategy: 'insert', note: 'inserted default' };
+    }
+    if (hit.prop.type !== 'ObjectProperty') return skip(CHANGED);
+    const tuple = composite(ctx, { mod, node: hit.prop.value }, comp.chain);
+    if (isShared(tuple)) return keptName('the tuple is shared');
+    if (tuple.node.type !== 'ArrayExpression' || tuple.node.elements.length !== v.length) return skip(CHANGED);
+    // The store sorts range endpoints. Match the authored order when changing
+    // just one end, even if the literal was reversed or resolved from names.
+    const raw = c.type === 'range' ? evalStatic(ctx.loader, tuple.mod, tuple.node) : undefined;
+    const range = Array.isArray(raw) && raw.every(isNum) ? raw : c.spec?.type === 'range' ? c.spec.default : undefined;
+    const reversed = range && range[0] > range[1];
+    let result: Outcome = { strategy: 'literal' };
+    for (const [i, n] of v.entries()) {
+      if (Array.isArray(edit.expected) && n === edit.expected[i]) continue;
+      const el = tuple.node.elements[reversed ? 1 - i : i];
+      if (!el || el.type === 'SpreadElement') return skip('expected a literal tuple');
+      const part = writeScalar(ctx, plan, { mod: tuple.mod, node: el }, n, tuple.chain, raw => fmtNumber(n, undefined, raw));
+      if (part.strategy !== 'literal') result = part;
+    }
+    return result;
+  }
   switch (c.type) {
     case 'slider': {
       if (node.type === 'ArrayExpression') {
@@ -628,7 +685,7 @@ function declare(ctx: Ctx, plan: Plan, pos: Ref, edit: ApplyEdit, chain: Ref[], 
       if (node.type === 'ObjectExpression') return writeDefault(ctx, plan, { mod, node }, v as string, comp.chain);
       if (node.type === 'ArrayExpression') return skip(CHANGED);
       // A bare string is a text or colour control by its content: keep the kind the page shows.
-      if ((c.type === 'text' && isColorLike(v as string)) || (c.type === 'color' && (v as string).trim().toLowerCase() === 'transparent')) {
+      if ((c.type === 'text' || c.type === 'color') && (c.type === 'color') !== isColorValue(v as string)) {
         guardNames(pos.mod, unwrap(pos.node)!);
         plan.replace(pos.mod, unwrap(pos.node)!, synthDecl(c, v, q, false));
         return { strategy: 'shape', note: `a bare string would change the control kind, so it became { type: '${c.type}' }` };
@@ -649,16 +706,16 @@ function declare(ctx: Ctx, plan: Plan, pos: Ref, edit: ApplyEdit, chain: Ref[], 
   return skip(`cannot write a ${c.type} control`);
 }
 
-function writeDefault(ctx: Ctx, plan: Plan, obj: Ref, v: string, chain: Ref[]): Outcome {
+function writeDefault(ctx: Ctx, plan: Plan, obj: Ref, v: string | number, chain: Ref[]): Outcome {
   const hit = findKey(ctx.loader, obj.mod, obj.node, 'default');
   const q = objectQuote(obj.node, ctx.quote);
-  const str = (_raw?: string, quote?: string) => fmtString(v, quote ?? q);
+  const str = (raw?: string, quote?: string) => typeof v === 'number' ? fmtNumber(v, undefined, raw) : fmtString(v, quote ?? q);
   if (hit.where === 'prop' && hit.prop.type === 'ObjectProperty') return writeScalar(ctx, plan, { mod: obj.mod, node: hit.prop.value }, v, chain, str);
   if (hit.where === 'spread' && hit.certain) {
     const own = [...chain, ...derefNode(ctx.loader, obj.mod, hit.spread.argument).refs];
     if (ctx.usersOf(hit.ref, own).length === 0 && outsideUses(ctx, hit.ref, own, true).length === 0) return writeScalar(ctx, plan, hit.ref, v, own, str);
   }
-  plan.insert(obj.mod, obj.node, 'default', fmtString(v, q), lastPropOf(obj.mod, obj.node, ['type', 'options']));
+  plan.insert(obj.mod, obj.node, 'default', fmtLiteral(v, q), lastPropOf(obj.mod, obj.node, ['type', 'options']));
   return { strategy: 'insert', note: 'inserted default' };
 }
 

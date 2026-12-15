@@ -1,5 +1,5 @@
-import { flattenDialValueUpdates, resolveDialValues } from './config';
-import { DialStore } from './store';
+import { flattenDialValueUpdates, resolveSnapshot, type ResolvedSnapshot } from './config';
+import { currentRevision, DialStore } from './store';
 import type {
   DialConfig,
   DialKitPersistOptions,
@@ -96,15 +96,22 @@ function serializer(): (value: unknown, fresh?: boolean) => string | undefined {
 }
 
 export function createPanelBinding<T extends DialConfig>(init: PanelBindingInit<T>): PanelBinding<T> {
+  return bindPanel(init).binding;
+}
+
+/** Also gives adapters with their own mutable store the resolved key index. */
+export function bindPanel<T extends DialConfig>(init: PanelBindingInit<T>) {
   const { id } = init;
   let name = init.name;
   let config = init.config;
+  let committedConfig = config;
   let options = init.options ?? {};
   let connected = false;
   let stopActions: (() => void) | undefined;
   /** What the store was last told, as `signature` gives it. */
   let pushed: ReturnType<typeof signature> | undefined;
-  let cache: { flat: Record<string, DialValue>; configText: string | undefined; values: ResolvedValues<T> } | undefined;
+  let cache: ResolvedSnapshot<T> | undefined;
+  let resolvedConfig: string | undefined;
 
   const text = { config: serializer(), shortcuts: serializer(), persist: serializer() };
 
@@ -113,6 +120,7 @@ export function createPanelBinding<T extends DialConfig>(init: PanelBindingInit<
   }
 
   const storeOptions = (): DialStorePanelOptions => ({
+    currentConfig: () => committedConfig,
     retainOnUnmount: init.retainOnUnmount,
     adoptByName: init.adoptByName,
     legacyId: typeof init.legacyId === 'function' ? init.legacyId(name) : init.legacyId,
@@ -128,13 +136,24 @@ export function createPanelBinding<T extends DialConfig>(init: PanelBindingInit<
     options = next.options ?? options;
   }
 
-  return {
+  function read(): ResolvedSnapshot<T> {
+    const revision = currentRevision(id);
+    const configText = text.config(config);
+    if (!cache || cache.revision !== revision || resolvedConfig !== configText) {
+      cache = resolveSnapshot(config, revision, resolvedConfig === configText ? cache : undefined);
+      resolvedConfig = configText;
+    }
+    return cache;
+  }
+
+  const binding: PanelBinding<T> = {
     id,
     get connected() {
       return connected;
     },
     connect() {
       if (connected) return;
+      committedConfig = config;
       DialStore.registerPanel(id, name, config, options.shortcuts, storeOptions());
       connected = true;
       pushed = signature();
@@ -153,18 +172,16 @@ export function createPanelBinding<T extends DialConfig>(init: PanelBindingInit<
       stage(next);
       if (how.force) cache = undefined;
       if (!connected) return;
+      committedConfig = config;
       const current = signature(how.force);
       if (!how.force && pushed && current.every((part, index) => part === pushed![index])) return;
       pushed = current;
-      DialStore.updatePanel(id, name, config, options.shortcuts, storeOptions());
+      // Options replace the old set. At the store level undefined means keep
+      // existing shortcuts, so clearing the option must pass an empty map.
+      DialStore.updatePanel(id, name, config, options.shortcuts ?? {}, storeOptions());
     },
     getValues() {
-      const flat = DialStore.getValues(id);
-      const configText = text.config(config);
-      if (!cache || cache.flat !== flat || cache.configText !== configText) {
-        cache = { flat, configText, values: resolveDialValues(config, flat) };
-      }
-      return cache.values;
+      return read().values;
     },
     getFlatValues() {
       return DialStore.getValues(id);
@@ -188,4 +205,5 @@ export function createPanelBinding<T extends DialConfig>(init: PanelBindingInit<
       return DialStore.getPanelOpen(id);
     },
   };
+  return { binding, read };
 }

@@ -11,7 +11,7 @@ import { callListeners, pageSingleton } from '../store/shared';
 import { GALLERY_SPRING } from './spring';
 import { captureViewport, ThumbnailStore, versionKey } from './thumbnails';
 
-const APPSHOT = {
+export const APPSHOT = {
   shutterFadeIn: 150, // ms, ease-in-out
   moveFallbackDelay: 200, // ms; the flight starts when the shutter is in, or after this
   imageFadeIn: 180, // ms, ease-in, over the opaque shutter
@@ -49,6 +49,34 @@ function frameAt(source: Rect, target: Rect, p: number): Rect {
   const width = lerp(source.width, target.width, p) * swell;
   const height = lerp(source.height, target.height, p) * swell;
   return { x: x - width / 2, y: y - height / 2, width, height };
+}
+
+/** Sample the same appshot flight for live playback and a seekable preview. */
+export function sampleAppshot(source: Rect, rect: Rect, slotRadius: number, p: number) {
+  const { width: W, height: H } = source;
+  // The frame carries shadow padding, so its resting rect is the slot
+  // expanded by that padding; the image itself lands exactly on the slot.
+  const target: Rect = {
+    x: rect.x - APPSHOT.paddingX,
+    y: rect.y - APPSHOT.paddingTop,
+    width: rect.width + APPSHOT.paddingX * 2,
+    height: rect.height + APPSHOT.paddingTop,
+  };
+  const f = frameAt(source, target, p);
+  const padX = Math.min(Math.floor((f.width - 1) / 2), APPSHOT.paddingX * p);
+  const padTop = APPSHOT.paddingTop * p;
+  const boxW = f.width - padX * 2;
+  const boxH = f.height - padTop;
+  const k = Math.min(boxW / W, boxH / H);
+  const frameRadius = lerp(0, slotRadius, p);
+  return {
+    p,
+    k,
+    x: f.x + padX + (boxW - W * k) / 2,
+    y: f.y + padTop,
+    radius: lerp(frameRadius, Math.max(APPSHOT.minCornerRadius, slotRadius), p),
+    fade: clamp01((p - APPSHOT.landingAt) * 4),
+  };
 }
 
 type FlightHooks = {
@@ -105,37 +133,12 @@ function startAppshot(): Appshot {
       cancel();
       return;
     }
-    // The frame carries shadow padding, so its resting rect is the slot
-    // expanded by that padding; the image itself lands exactly on the slot.
-    const target: Rect = {
-      x: rect.x - APPSHOT.paddingX,
-      y: rect.y - APPSHOT.paddingTop,
-      width: rect.width + APPSHOT.paddingX * 2,
-      height: rect.height + APPSHOT.paddingTop,
-    };
     const slotRadius = Math.min(parseFloat(getComputedStyle(slot).borderRadius) || 0, rect.width / 2, rect.height / 2);
 
     // Sample the geometry along progress; the linear() spring maps time to
     // progress, so the browser runs the whole flight.
     const steps = 48;
-    const samples = Array.from({ length: steps + 1 }, (_, i) => {
-      const p = i / steps;
-      const f = frameAt(source, target, p);
-      const padX = Math.min(Math.floor((f.width - 1) / 2), APPSHOT.paddingX * p);
-      const padTop = APPSHOT.paddingTop * p;
-      const boxW = f.width - padX * 2;
-      const boxH = f.height - padTop;
-      const k = Math.min(boxW / W, boxH / H);
-      const frameRadius = lerp(0, slotRadius, p);
-      return {
-        p,
-        k,
-        x: f.x + padX + (boxW - W * k) / 2,
-        y: f.y + padTop,
-        radius: lerp(frameRadius, Math.max(APPSHOT.minCornerRadius, slotRadius), p),
-        fade: clamp01((p - APPSHOT.landingAt) * 4),
-      };
-    });
+    const samples = Array.from({ length: steps + 1 }, (_, i) => sampleAppshot(source, rect, slotRadius, i / steps));
     // The shadow is sized for where it lands and scaled up from there, so it
     // settles with an exact, unscaled blur.
     const end = samples[steps];

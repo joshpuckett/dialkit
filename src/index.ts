@@ -50,11 +50,12 @@ export {
   ColorControl,
   ImageControl,
   DialPad,
+  PathControl,
   PresetManager,
   VersionGallery,
 } from './components/controls';
 export { Folder } from './components/Folder';
-export type { DialPadProps } from './vanilla';
+export type { DialPadProps, PathControlProps } from './vanilla';
 
 // Store (for advanced usage)
 export { DialStore } from './store/DialStore';
@@ -82,4 +83,10 @@ export type {
   ResolvedValues,
   ControlMeta,
   PanelConfig,
+} from './store/DialStore';
+
+export type {
+  RangeConfig, RangeValue, AngleConfig, VectorConfig, VectorValue, GradientConfig,
+  ProgressConfig, SeedConfig, StepperConfig, AnchorConfig, AnchorValue, MonitorConfig,
+  PathConfig, PathValue,
 } from './store/DialStore';

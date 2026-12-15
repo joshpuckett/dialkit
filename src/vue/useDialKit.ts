@@ -1,5 +1,6 @@
 import { computed, onMounted, onUnmounted, shallowRef, watch, type ComputedRef } from 'vue';
 import { createPanelBinding, resolveDialValues } from '../store/DialStore';
+import { currentRevision } from '../store/store';
 import type {
   DialConfig,
   DialKitPersistOptions,
@@ -47,15 +48,24 @@ export function useDialKitController<T extends DialConfig>(
   // 2.1's generated id, so data it saved for a panel without an id still loads.
   const legacyId = `${name}-${dialKitInstance}`;
   const binding = createPanelBinding({ id, retainOnUnmount: options?.id !== undefined, adoptByName: true, legacyId, name, config, options });
-  const flatValues = shallowRef(binding.getFlatValues());
-  const read = () => { flatValues.value = binding.getFlatValues(); };
+  const revision = shallowRef(currentRevision(id));
+  const read = () => { revision.value = currentRevision(id); };
   let stop: (() => void) | undefined;
 
-  // A reactive config or options object edited in place: the JSON is what tells.
-  watch(() => JSON.stringify([config, options?.shortcuts, options?.persist]), () => {
+  // Track reactive declarations separately so a slider update can reuse the
+  // binding's resolved snapshot without reading the whole config again.
+  const signature = computed(() => JSON.stringify([config, options?.shortcuts, options?.persist]));
+  let synced = signature.value;
+  watch(signature, next => {
+    synced = next;
     binding.update({}, { force: true });
     read();
   });
+
+  // Synchronous reads after an in-place config edit can precede the watcher.
+  const getValues = () => signature.value === synced
+    ? binding.getValues()
+    : resolveDialValues(config, binding.getFlatValues());
 
   onMounted(() => {
     binding.connect();
@@ -69,13 +79,15 @@ export function useDialKitController<T extends DialConfig>(
   });
 
   return {
-    // Resolved here, not by the binding, so a reactive config is tracked.
-    values: computed(() => resolveDialValues(config, flatValues.value)),
+    values: computed(() => {
+      void revision.value;
+      return getValues();
+    }),
     setOpen: binding.setOpen,
     getOpen: binding.getOpen,
     setValue: binding.setValue,
     setValues: binding.setValues,
     resetValues: binding.resetValues,
-    getValues: () => resolveDialValues(config, binding.getFlatValues()),
+    getValues,
   };
 }

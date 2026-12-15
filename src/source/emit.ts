@@ -1,5 +1,6 @@
 /** Value formatting and the per-request edit session (minimal-byte edits over magic-string). */
 import MagicString from 'magic-string';
+import { cleanNumber } from '../numeric';
 import { unwrap, keyName, type Mod, type N } from './module';
 // The slider's own rounding rule (a dependency-free module, so it is safe in the Node bundle).
 export { decimalsForStep } from '../numeric';
@@ -12,11 +13,14 @@ export const skip = (reason: string): never => { throw new Skip(reason); };
 /** A finite number as source text: rounded to `decimals`, float noise removed, the author's style kept where possible. */
 export function fmtNumber(v: unknown, decimals?: number, raw?: string): string {
   if (typeof v !== 'number' || !Number.isFinite(v)) return skip(`not a finite number: ${String(v)}`);
-  let x = decimals === undefined ? Number(v.toPrecision(12)) : Number(v.toFixed(Math.min(decimals, 20)));
+  let x = decimals === undefined ? cleanNumber(v) : Number(v.toFixed(Math.min(decimals, 20)));
   if (Object.is(x, -0)) x = 0;
   let s = String(x);
-  if (/e/i.test(s)) s = x.toFixed(Math.min(20, decimals ?? 12)).replace(/\.?0+$/, '');
-  if (raw) {
+  if (/e-/i.test(s)) {
+    const plain = x.toFixed(20);
+    if (Number(plain) === x) s = plain.replace(/\.?0+$/, '');
+  }
+  if (raw && !/e/i.test(s)) {
     const rawDecimals = /\.(\d*?)(0+)$/.exec(raw.replace(/^[-+]/, ''));
     if (rawDecimals) {
       const want = rawDecimals[1].length + rawDecimals[2].length;

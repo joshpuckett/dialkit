@@ -57,6 +57,8 @@ export function mountDialPad(host: HTMLElement, initial: DialPadProps) {
   const instructions = element('span', 'dialkit-pad-instructions', 'Arrow keys adjust each axis. Shift adjusts by ten steps. Home resets both axes. Hold Shift while dragging to lock an axis.');
   instructions.id = `dialkit-pad-help-${++nextId}`;
   surface.setAttribute('aria-describedby', instructions.id);
+  // Display hundredths without rounding away a finer user-supplied step.
+  const display = (n: number) => n === Number(n.toFixed(2)) ? n.toFixed(2) : String(n);
   const inputs = (['x', 'y'] as const).map(axis => {
     const field = element('label', 'dialkit-pad-field');
     const name = element('span', 'dialkit-pad-axis');
@@ -72,13 +74,13 @@ export function mountDialPad(host: HTMLElement, initial: DialPadProps) {
     input.addEventListener('blur', () => {
       const number = input.value.trim() === '' ? NaN : Number(input.value);
       if (Number.isFinite(number)) commit({ ...value, [axis]: number });
-      input.value = String(value[axis]);
+      input.value = display(value[axis]);
     });
     input.addEventListener('keydown', event => {
       event.stopPropagation();
       if (event.key === 'Enter' || event.key === 'Escape') {
         event.preventDefault();
-        if (event.key === 'Escape') input.value = String(value[axis]);
+        if (event.key === 'Escape') input.value = display(value[axis]);
         input.blur();
         surface.focus({ preventScroll: true });
       } else if (!event.altKey && !event.metaKey && !event.ctrlKey && ['ArrowUp', 'ArrowDown'].includes(event.key)) {
@@ -88,7 +90,7 @@ export function mountDialPad(host: HTMLElement, initial: DialPadProps) {
         const current = Number.isFinite(draft) ? draft : value[axis];
         const direction = event.key === 'ArrowUp' ? 1 : -1;
         commit({ ...value, [axis]: snapPadAxis(current + direction * range.step * (event.shiftKey ? 10 : 1), range) });
-        input.value = String(value[axis]);
+        input.value = display(value[axis]);
       }
     });
     return { axis, name, input };
@@ -109,7 +111,7 @@ export function mountDialPad(host: HTMLElement, initial: DialPadProps) {
       input.setAttribute('aria-valuemin', String(range.min));
       input.setAttribute('aria-valuemax', String(range.max));
       input.setAttribute('aria-valuenow', String(value[axis]));
-      if (getActiveElement(input) !== input) input.value = String(value[axis]);
+      if (getActiveElement(input) !== input) input.value = display(value[axis]);
       const fraction = (value[axis] - range.min) / (range.max - range.min);
       point.style[axis === 'x' ? 'left' : 'top'] = `${(axis === 'x' ? fraction : 1 - fraction) * 100}%`;
     });

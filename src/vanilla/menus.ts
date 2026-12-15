@@ -4,6 +4,7 @@ import { openDropdownOnKey } from '../control-keyboard';
 import { applyDropdownPosition, getDialKitPortalRoot, getDropdownPosition, observeDropdownPosition } from '../dropdown-position';
 import { ICON_CHEVRON, ICON_TRASH, ICON_PLUS, ICON_CHECK } from '../icons';
 import { deleteVersion } from '../versions/controller';
+import { mountSegmentedControl } from './segmented';
 import { eventWithin, getPopupContainer } from '../dom-root';
 import { element, icon, type Mounted } from './dom';
 import { createPresence, createSpringValue, springEasing, type Presence, type SpringOptions } from './animation';
@@ -61,6 +62,7 @@ export interface PopupMenuOptions {
   hidden: Keyframe | ((above: boolean) => Keyframe);
   /** Defaults to the trigger's width. */
   width?: number;
+  minWidth?: number;
   /** Scale from the edge that touches the trigger. */
   anchorOrigin?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -102,7 +104,7 @@ export function popupMenu(trigger: HTMLButtonElement, options: PopupMenuOptions)
       close();
       return;
     }
-    const position = getDropdownPosition(trigger, popup, { fixed: true, dropdownHeight: popup.scrollHeight + 2, width: options.width });
+    const position = getDropdownPosition(trigger, popup, { fixed: true, dropdownHeight: popup.scrollHeight + 2, width: options.width, minWidth: options.minWidth });
     above = position.above;
     applyDropdownPosition(popup, position, options.anchorOrigin);
   };
@@ -219,6 +221,10 @@ export function mountSelectControl(host: HTMLElement, initial: SelectControlProp
   let options = normalizeOptions(props.options);
   const row = element('div', 'dialkit-select-row');
   const trigger = element('button', 'dialkit-select-trigger');
+  let choice: ReturnType<typeof mountSegmentedControl> | undefined;
+  const choices = element('div', 'dialkit-labeled-control dialkit-choice');
+  const caption = element('span', 'dialkit-labeled-control-label');
+  choices.append(caption);
   const label = element('span', 'dialkit-select-label');
   const right = element('div', 'dialkit-select-right');
   const value = element('span', 'dialkit-select-value');
@@ -255,6 +261,23 @@ export function mountSelectControl(host: HTMLElement, initial: SelectControlProp
     },
   });
   function render() {
+    // Short pairs fit in the value column. Longer lists keep the menu.
+    if (options.length === 2 && options.every(option => option.label.length <= 8)) {
+      if (!choice) {
+        menu.close();
+        trigger.replaceWith(choices);
+        choice = mountSegmentedControl(choices, { options, value: props.value, onChange: v => props.onChange(v) });
+      } else choice.update({ options, value: props.value, onChange: v => props.onChange(v) });
+      setText(caption, props.label);
+      const group = choices.querySelector('.dialkit-segmented')!;
+      if (group.getAttribute('aria-label') !== props.label) group.setAttribute('aria-label', props.label);
+      return;
+    }
+    if (choice) {
+      choice.destroy();
+      choice = undefined;
+      choices.replaceWith(trigger);
+    }
     setText(label, props.label);
     setText(value, options.find(o => o.value === props.value)?.label ?? props.value);
     const disabled = !options.length;
@@ -273,6 +296,7 @@ export function mountSelectControl(host: HTMLElement, initial: SelectControlProp
       props = next;
       render();
     }, destroy() {
+      choice?.destroy();
       menu.destroy();
       chevron.destroy();
       row.remove();
@@ -300,6 +324,7 @@ export function mountPresetManager(host: HTMLElement, initial: PresetManagerProp
   let builtIn: HTMLElement | undefined;
   const menu = popupMenu(trigger, {
     className: 'dialkit-preset-dropdown',
+    minWidth: 168,
     kind: 'presets',
     hidden: MENU_HIDDEN,
     onOpenChange: chevron.setOpen,

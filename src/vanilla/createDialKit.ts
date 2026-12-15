@@ -74,8 +74,15 @@ export function createDialKit<T extends DialConfig>(name: string, config: T, opt
         subscriptions.delete(unsubscribe);
       };
       subscriptions.add(unsubscribe);
-      if (immediate)
-        listener(binding.getValues());
+      if (immediate) {
+        try {
+          listener(binding.getValues());
+        } catch (error) {
+          // The caller never receives the unsubscribe handle if setup throws.
+          unsubscribe();
+          throw error;
+        }
+      }
       return unsubscribe;
     },
     updateConfig(next, nextOptions = {}) {

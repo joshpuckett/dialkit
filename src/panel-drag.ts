@@ -18,7 +18,7 @@ export type PanelCorner = `${PanelDragOriginY}-${PanelDragOriginX}`;
 const PANEL_DRAG_THRESHOLD = 8;
 const PANEL_VIEWPORT_MARGIN = 8;
 export const COLLAPSED_PANEL_SIZE = 42;
-export const PANEL_WIDTH = 280;
+export const PANEL_WIDTH = 292;
 
 const DRAG_EXCLUSION_SELECTOR = [
   '.dialkit-panel-icon',

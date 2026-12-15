@@ -12,13 +12,16 @@ export interface SourceHost {
 /** The subset of DialKit's ControlMeta the page sends with each edit. */
 export interface WireControl {
   type: string;
+  allowGradient?: boolean;
   min?: number;
   max?: number;
   step?: number;
   options?: unknown[];
   /** The pad's own config: { type: 'pad', x?, y?, labels? }. */
   pad?: { x?: unknown; y?: unknown; labels?: unknown };
+  pathConfig?: import('../path').PathConfig;
   placeholder?: string;
+  spec?: import('../value-controls').ValueControlConfig;
 }
 
 export interface ApplyEdit {

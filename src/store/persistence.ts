@@ -97,6 +97,9 @@ export class PanelStorage {
   /** Storage keys holding data from a newer DialKit, which this one must not overwrite. */
   private frozenKeys = new Set<string>();
   private listening = false;
+  // The live record is replaced on re-registration, version loads and
+  // cross-tab adoption. Metadata changes always rebuild this prefix too.
+  private savedVersions = new WeakMap<PanelStateToSave['values'], string>();
 
   /** What is saved for a panel, in a shape this version understands. Null when there is nothing usable. */
   load(config: PersistConfig): PersistedPanelState | null {
@@ -134,21 +137,30 @@ export class PanelStorage {
     }
   }
 
-  save(config: PersistConfig, panel: PanelStateToSave): void {
+  save(config: PersistConfig, panel: PanelStateToSave, edit = false): void {
+    // Invalidate before looking up storage. A version can change even if
+    // storage is temporarily unavailable during this particular save.
+    if (!edit) this.savedVersions.delete(panel.values);
     if (this.frozenKeys.has(config.key)) return;
 
     const storage = getStorage(config.storage);
     if (!storage) return;
 
-    const state: PersistedPanelState = { version: 1, values: panel.values, defaults: panel.defaults };
-    if (config.presets) {
-      state.baseValues = panel.baseValues ?? panel.values;
-      state.presets = panel.presets ?? [];
-      state.activePresetId = panel.activePresetId ?? null;
-      if (panel.baseName) state.baseName = panel.baseName;
+    // Keep synchronous, atomic writes of the same v1 object. A drag changes
+    // only "values", so stringify the defaults and saved versions just once.
+    let prefix = this.savedVersions.get(panel.values);
+    if (!prefix) {
+      const state: PersistedPanelState = { version: 1, defaults: panel.defaults };
+      if (config.presets) {
+        state.baseValues = panel.baseValues ?? panel.values;
+        state.presets = panel.presets ?? [];
+        state.activePresetId = panel.activePresetId ?? null;
+        if (panel.baseName) state.baseName = panel.baseName;
+      }
+      prefix = JSON.stringify(state).slice(0, -1);
+      if (!config.presets || panel.baseValues) this.savedVersions.set(panel.values, prefix);
     }
-
-    const text = JSON.stringify(state);
+    const text = `${prefix},"values":${JSON.stringify(panel.values)}}`;
     try {
       storage.setItem(config.key, text);
     } catch {
@@ -157,6 +169,7 @@ export class PanelStorage {
         storage.removeItem(`${config.key}:thumbnails`);
         storage.setItem(config.key, text);
       } catch {
+        this.savedVersions.delete(panel.values);
         warnOnce(`Couldn't save "${config.key}" to ${config.storage}, so recent changes only exist in memory.`);
       }
     }

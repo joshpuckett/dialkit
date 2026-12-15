@@ -10,6 +10,7 @@ import {
   mountEasingVisualization,
   mountFolder,
   mountImageControl,
+  mountPathControl,
   mountPresetManager,
   mountSelectControl,
   mountSlider,
@@ -25,6 +26,7 @@ import {
   type DialPadProps,
   type EasingVisualizationProps,
   type ImageControlProps,
+  type PathControlProps,
   type PresetManagerProps,
   type SelectControlProps,
   type SliderProps,
@@ -122,6 +124,10 @@ export function ImageControl(props: ImageControlProps): JSX.Element {
 
 export function DialPad(props: DialPadProps): JSX.Element {
   return island(mountDialPad, props);
+}
+
+export function PathControl(props: PathControlProps): JSX.Element {
+  return island(mountPathControl, props);
 }
 
 export function ButtonGroup(props: ButtonGroupProps): JSX.Element {

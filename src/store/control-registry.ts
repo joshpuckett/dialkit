@@ -1,10 +1,13 @@
+import { controlInitial, normalizeControl, valueControlTypes, valueControlFields, type ValueControlConfig, type MonitorConfig } from '../value-controls';
 import { roundValue } from '../numeric';
-import { parseColor } from '../color';
+import { acceptsFill, DEFAULT_GRADIENT, isColorValue } from '../gradient';
 import { normalizePadValue, type DialPadConfig } from '../dial-pad';
+import { defaultPath, isPathConfig, normalizePath, type PathConfig } from '../path';
 import { warnOnce } from './shared';
 import type {
   ActionConfig,
   ColorConfig,
+  GradientConfig,
   ControlMeta,
   DialValue,
   EasingConfig,
@@ -177,6 +180,19 @@ const stringOrNothing = (value: unknown): string | undefined => (typeof value ==
 
 const define = <C>(definition: ControlDefinition<C>): ControlDefinition<C> => definition;
 
+function valueControl(type: ValueControlConfig['type']): ControlDefinition<ValueControlConfig> {
+  return {
+    type,
+    fields: ['default', ...valueControlFields[type]],
+    matches: (v): v is ValueControlConfig => hasType(v, type),
+    meta: spec => ({ spec }),
+    defaultValue: controlInitial,
+    coerce(value, { spec }) {
+      return spec && spec.type !== 'monitor' ? normalizeControl(spec, value) : undefined;
+    },
+  };
+}
+
 /**
  * In detection order. Arrays are sliders or nothing (see `controlDefinitionFor`), an
  * object's `type` field picks its control, and a bare string is a colour when it
@@ -232,13 +248,24 @@ export const CONTROL_DEFINITIONS: readonly ControlDefinition[] = [
       return options.some((option) => (typeof option === 'string' ? option : option.value) === value) ? value : undefined;
     },
   }),
-  define<ColorConfig | string>({
+  define<ColorConfig | GradientConfig | string>({
     type: 'color',
-    matches: (value): value is ColorConfig | string =>
-      hasType(value, 'color') || (typeof value === 'string' && Boolean(parseColor(value)) && value !== 'transparent'),
-    fields: ['default'],
-    defaultValue: (config) => (typeof config === 'string' ? config : config.default ?? '#000000'),
-    coerce: stringOrNothing,
+    matches: (value): value is ColorConfig | GradientConfig | string =>
+      hasType(value, 'color') || hasType(value, 'gradient') || (typeof value === 'string' && isColorValue(value)),
+    fields: ['default', 'allowGradient'],
+    meta: config => typeof config === 'object' && config.type === 'color' && config.allowGradient === false
+      ? { allowGradient: false } : {},
+    defaultValue: config => {
+      if (typeof config === 'string') return config;
+      const value = config.default ?? (config.type === 'gradient' ? DEFAULT_GRADIENT : '#000000');
+      if (!acceptsFill(value, config.type !== 'color' || config.allowGradient !== false)) {
+        throw new TypeError('Invalid color or gradient default.');
+      }
+      return value;
+    },
+    coerce(value, control) {
+      return acceptsFill(value, control.allowGradient) ? value : undefined;
+    },
   }),
   define<ImageConfig>({
     type: 'image',
@@ -256,13 +283,35 @@ export const CONTROL_DEFINITIONS: readonly ControlDefinition[] = [
     defaultValue: (config) => (typeof config === 'string' ? config : config.default ?? ''),
     coerce: stringOrNothing,
   }),
+  define<PathConfig>({
+    type: 'path',
+    matches: isPathConfig,
+    fields: ['default', 'width', 'height', 'canvas'],
+    meta: pathConfig => ({ pathConfig }),
+    defaultValue: defaultPath,
+    coerce: (value, { pathConfig }) => pathConfig && normalizePath(pathConfig, value),
+  }),
+  ...valueControlTypes.map(valueControl),
+  define<MonitorConfig>({
+    type: 'monitor',
+    matches: (v): v is MonitorConfig => hasType(v, 'monitor'),
+    fields: ['read', 'min', 'max', 'interval', 'decimals', 'unit'],
+    meta: spec => ({ spec }),
+    // Display only. The config compiler leaves this out of the value tree.
+    defaultValue: () => 0,
+  }),
   define<DialPadConfig>({
     type: 'pad',
     matches: (value): value is DialPadConfig => hasType(value, 'pad'),
     fields: ['x', 'y', 'labels'],
     meta: (config) => ({ pad: config }),
     defaultValue: (config) => normalizePadValue(undefined, config),
-    coerce: (value, control) => normalizePadValue(value, control.pad),
+    coerce(value, control) {
+      // Only initialization may fill a missing coordinate from the defaults.
+      if (!value || typeof value !== 'object' || !('x' in value) || !('y' in value)
+        || !Number.isFinite(value.x) || !Number.isFinite(value.y)) return undefined;
+      return normalizePadValue(value, control.pad);
+    },
   }),
 ];
 

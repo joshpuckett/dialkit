@@ -18,6 +18,7 @@ import {
   type ParsedTimeline,
   type TimelineClipStatic,
   type TimelineConfig,
+  type TimelineStaticState,
   type TimelineView,
 } from '../timeline-core';
 
@@ -83,6 +84,37 @@ export function buildTimelineValues<T extends TimelineConfig>(
   loopStart: number,
   actions: TimelineActions
 ): DialTimelineValues<T> {
+  return sampleFrame<T>({ clips: staticClips, duration: timelineDuration }, transport, loopStart, actions);
+}
+
+export type TimelineFrame<T extends TimelineConfig> = {
+  timeline: TimelineStaticState;
+  transport: TimelineTransport;
+  loopStart: number;
+  values: DialTimelineValues<T>;
+};
+
+/** The last spring on each track can still be moving after the bar ends.
+ * Use the same elapsed-time arithmetic as computeClipState at boundaries. */
+function settled(clip: TimelineClipStatic, time: number): boolean {
+  const elapsed = time - clip.at;
+  if (elapsed < clip.duration) return false;
+  for (const track of clip.tracks) {
+    const last = track.steps[track.steps.length - 1];
+    if (elapsed - track.delay - last.offset < (last.curve.settle ?? last.duration)) return false;
+  }
+  return true;
+}
+
+/** A binding owns one previous frame. Edits at a fixed playhead only change
+ * the edited clips. During playback, waiting and settled clips can also stay. */
+export function sampleFrame<T extends TimelineConfig>(
+  { clips, duration: timelineDuration }: TimelineStaticState,
+  transport: TimelineTransport,
+  loopStart: number,
+  actions: TimelineActions,
+  previous?: TimelineFrame<T>
+): DialTimelineValues<T> {
   // A config staged during a render reaches the transport in an effect, one
   // render after the clips are compiled from it. Keep this frame consistent
   // with the clips it is built from.
@@ -96,13 +128,22 @@ export function buildTimelineValues<T extends TimelineConfig>(
 
   const span = loopSpan(timelineDuration, loopStart);
   const cycleTime = (span > 0 ? transport.wraps * span : 0) + time;
-  for (const clip of staticClips) {
-    const state = computeClipState(clip, time, cycleTime);
-    if (clip.group) {
-      const bucket = (result[clip.group] ??= {}) as Record<string, unknown>;
-      bucket[clip.childKey] = state;
+  const before = previous?.values.time ?? time;
+  const earliest = Math.min(time, before);
+  const latest = Math.max(time, before);
+  const stationary = previous && time === before &&
+    cycleTime === time + previous.transport.wraps * loopSpan(previous.timeline.duration, previous.loopStart);
+  for (let i = 0; i < clips.length; i++) {
+    const clip = clips[i];
+    const unchanged = stationary || (clip.loop === 'off' &&
+      (latest < clip.at || (earliest >= clip.end && settled(clip, earliest))));
+    const bucket = clip.group ? (result[clip.group] ??= {}) as Record<string, unknown> : result;
+    const key = clip.group ? clip.childKey : clip.key;
+    if (unchanged && previous && previous.timeline.clips[i] === clip) {
+      const last = previous.values as Record<string, unknown>;
+      bucket[key] = clip.group ? (last[clip.group] as Record<string, unknown>)[key] : last[key];
     } else {
-      result[clip.key] = state;
+      bucket[key] = computeClipState(clip, time, cycleTime);
     }
   }
 

@@ -4,7 +4,7 @@ import { formatEase, parseEase } from '../easing-geometry';
 import { springParams, springProgress } from '../transition-math';
 import { getActiveElement } from '../dom-root';
 import { mountFolder, mountSegmentedControl, mountSlider, type SliderProps } from './controls';
-import { element, svg, type Mounted } from './dom';
+import { element, svg, timeMarksPath, type Mounted } from './dom';
 export interface SpringVisualizationProps {
   spring: SpringConfig;
   isSimpleMode: boolean;
@@ -14,17 +14,17 @@ const VIZ_HEIGHT = 140;
 /** The curve covers the first two seconds, in 100 steps. */
 const VIZ_SECONDS = 2;
 const VIZ_STEPS = 100;
+const TIME_MARKS = timeMarksPath(0, VIZ_WIDTH, VIZ_HEIGHT);
+
 export function mountSpringVisualization(host: HTMLElement, initial: SpringVisualizationProps): Mounted<SpringVisualizationProps> {
-  const root = svg('svg', { viewBox: `0 0 ${VIZ_WIDTH} ${VIZ_HEIGHT}`, class: 'dialkit-spring-viz', role: 'img', 'aria-label': 'Spring response curve' });
-  // The dark theme's strokes; theme.css swaps them for the light theme.
-  const grid = { stroke: 'rgba(255, 255, 255, 0.08)', 'stroke-width': 1 };
-  for (let i = 1; i < 4; i++) {
-    const x = VIZ_WIDTH / 4 * i, y = VIZ_HEIGHT / 4 * i;
-    root.append(svg('line', { x1: x, y1: 0, x2: x, y2: VIZ_HEIGHT, ...grid }), svg('line', { x1: 0, y1: y, x2: VIZ_WIDTH, y2: y, ...grid }));
-  }
-  root.append(svg('line', { x1: 0, y1: VIZ_HEIGHT / 2, x2: VIZ_WIDTH, y2: VIZ_HEIGHT / 2, stroke: 'rgba(255, 255, 255, 0.15)', 'stroke-width': 1, 'stroke-dasharray': '4,4' }));
-  const path = svg('path', { fill: 'none', stroke: 'rgba(255, 255, 255, 0.6)', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
-  root.append(path);
+  const inset = 9;
+  const root = svg('svg', {
+    viewBox: `-${inset} 0 ${VIZ_WIDTH + 2 * inset} ${VIZ_HEIGHT}`,
+    preserveAspectRatio: 'none', class: 'dialkit-spring-viz', role: 'img', 'aria-label': 'Spring response curve',
+  });
+  const guide = svg('line', { class: 'dialkit-spring-guide', x1: 0, x2: VIZ_WIDTH });
+  const path = svg('path', { class: 'dialkit-spring-curve', fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+  root.append(guide, path, svg('path', { class: 'dialkit-spring-ticks', d: TIME_MARKS, fill: 'none' }));
   host.append(root);
   let drawn = '';
   function update({ spring, isSimpleMode }: SpringVisualizationProps) {
@@ -38,7 +38,11 @@ export function mountSpringVisualization(host: HTMLElement, initial: SpringVisua
     const values = Array.from({ length: VIZ_STEPS + 1 }, (_, i) => springProgress(i / VIZ_STEPS * VIZ_SECONDS, params));
     const min = Math.min(...values), range = Math.max(...values) - min || 1;
     // The curve's own extremes fill the middle 60% of the height.
-    path.setAttribute('d', values.map((v, i) => `${i ? 'L' : 'M'} ${i / VIZ_STEPS * VIZ_WIDTH} ${VIZ_HEIGHT - ((v - min) / range * VIZ_HEIGHT * 0.6 + VIZ_HEIGHT * 0.2)}`).join(' '));
+    const y = (v: number) => VIZ_HEIGHT * (0.8 - (v - min) / range * 0.6);
+    const end = String(y(values[VIZ_STEPS]));
+    guide.setAttribute('y1', end);
+    guide.setAttribute('y2', end);
+    path.setAttribute('d', values.map((v, i) => `${i ? 'L' : 'M'} ${i / VIZ_STEPS * VIZ_WIDTH} ${y(v)}`).join(' '));
   }
   update(initial);
   return {
@@ -92,8 +96,7 @@ function sameDuration(a: TransitionControlProps['durationControl'], b: Transitio
 export function mountTransitionControl(host: HTMLElement, initial: TransitionControlProps, springOnly = false): Mounted<TransitionControlProps> {
   let props = initial;
   const folder = mountFolder(host, { title: props.label });
-  const body = element('div');
-  Object.assign(body.style, { display: 'flex', flexDirection: 'column', gap: '6px' });
+  const body = element('div', 'dialkit-transition-fields');
   folder.body.append(body);
   // Each mode remembers its last value, so switching back restores earlier edits.
   const cache: {
@@ -186,7 +189,7 @@ export function mountTransitionControl(host: HTMLElement, initial: TransitionCon
   function easeInput() {
     const row = element('div', 'dialkit-labeled-control');
     row.append(element('span', 'dialkit-labeled-control-label', 'Ease'));
-    const input = element('input', 'dialkit-text-input');
+    const input = element('input', 'dialkit-text-input dialkit-ease-input');
     input.type = 'text';
     input.setAttribute('aria-label', 'Bézier coordinates');
     input.spellcheck = false;

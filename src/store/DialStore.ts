@@ -13,6 +13,7 @@
 export type {
   ActionConfig,
   ColorConfig,
+  GradientConfig,
   ControlMeta,
   DialConfig,
   DialKitPersistOptions,
@@ -26,6 +27,8 @@ export type {
   ImageConfig,
   ImageOption,
   PanelConfig,
+  PathConfig,
+  PathValue,
   Preset,
   ResolvedValues,
   SelectConfig,
@@ -56,3 +59,8 @@ export { DialStore } from './store';
 
 export { createPanelBinding } from './binding';
 export type { PanelBinding, PanelBindingInit, PanelBindingOptions, PanelBindingUpdate } from './binding';
+
+export type {
+  RangeConfig, RangeValue, AngleConfig, VectorConfig, VectorValue,
+  ProgressConfig, SeedConfig, StepperConfig, AnchorConfig, AnchorValue, MonitorConfig,
+} from '../value-controls';

@@ -17,7 +17,7 @@
 
 export const ICON_VIEWBOX = '0 0 16 16';
 export const ICON_STROKE = 1.25;
-/** The plain line icons (chevron, close, check, plus, replay) draw heavier, since they have no body to carry them. */
+/** The plain line icons (chevron, close, check, plus, reset) draw heavier, since they have no body to carry them. */
 export const ICON_LINE_STROKE = 1.5;
 
 export const ICON_CHEVRON = 'M4 6L8 10L12 6';
@@ -28,6 +28,20 @@ export const ICON_CHECK = 'M3 8.5L6.5 12L13 4.5';
 
 // 10 across; a 1.5 line can't be crisp on the centre line, so it sits a quarter right and down.
 export const ICON_PLUS = 'M8.25 3.25V13.25M3.25 8.25H13.25';
+
+// Speed dial from the icon sheet. The solid needle pivots about (8, 9).
+export const ICON_SPEED = [
+  'M3.7574 13.2426A6 6 0 1 1 12.2426 13.2426',
+  'M8.615 8.8884L8 5.5L7.385 8.8884A.625 .625 0 1 0 8.615 8.8884Z',
+];
+
+// Two opposing links and a separate pin. The ends slide along the pin's
+// diagonal when the axes separate, keeping the icon centred in either state.
+export const ICON_LINK = [
+  'M6.875 5.125L8.5 3.5C10.125 1.875 11.125 1.875 12.625 3.375C14.125 4.875 14.125 5.875 12.5 7.5L10.875 9.125',
+  'M9.125 10.875L7.5 12.5C5.875 14.125 4.875 14.125 3.375 12.625C1.875 11.125 1.875 10.125 3.5 8.5L5.125 6.875',
+  'M5.875 10.125L10.125 5.875',
+];
 
 // A can that narrows to a round base, a lid line, an arched handle, two ribs leaning in.
 // The can is 10 wide at the lid and 8 at the base, 10 tall; the lid 12, the handle 4.
@@ -42,19 +56,23 @@ export const ICON_TRASH = [
 export const ICON_CLIPBOARD = [
   'M6.125 2.625C3.6871 2.625 3.125 3.1871 3.125 5.5313V11.375C3.125 13.8129 3.6871 14.375 6.125 14.375H9.875C12.3129 14.375 12.875 13.8129 12.875 11.375V5.5313C12.875 3.1871 12.3129 2.625 9.875 2.625',
   'M7.5313 1.125H8.4688C9.6116 1.125 9.875 1.406 9.875 2.625C9.875 3.844 9.6116 4.125 8.4688 4.125H7.5313C6.3884 4.125 6.125 3.844 6.125 2.625C6.125 1.406 6.3884 1.125 7.5313 1.125Z',
-  'M6.125 7.875H9.875M6.125 10.375H8.4688',
+  'M6.125 7.875H9.875',
+  'M6.125 10.375H8.4688',
 ];
 
-// Replay: an open loop round (8, 8), 10 across like the plus and the check, its
+// Two filled, rounded triangles on the same grid as Play.
+export const ICON_REWIND = 'M6.25 4.5L1.75 8L6.25 11.5ZM13.5 4.5L9 8L13.5 11.5Z';
+
+// Reset: an open loop round (8, 8), 10 across like the plus and the check, its
 // arrowhead at the top left. Drawn as radius 5 ending at (4, 5), a 3-4-5 hypotenuse,
 // with arrowhead legs 2.5 long to keep up with the 1.5 line; then fitted.
-export const ICON_REPLAY = [
+export const ICON_RESET = [
   'M2.75 7.9375C2.75 10.8715 5.0574 13.25 7.9722 13.25C10.8871 13.25 13.25 10.8715 13.25 7.9375C13.25 5.0035 10.8871 2.75 7.9722 2.75C6.311 2.75 4.7467 3.491 3.75 4.75',
   'M3.75 2.25V4.75H6.3889',
 ];
 
 /** The stroke an icon's paths draw at: the line icons heavier than the rest. */
-const LINE_PATHS = new Set<string>([ICON_CHEVRON, ICON_CLOSE, ICON_CHECK, ICON_PLUS, ...ICON_REPLAY]);
+const LINE_PATHS = new Set<string>([ICON_CHEVRON, ICON_CLOSE, ICON_CHECK, ICON_PLUS, ...ICON_RESET]);
 export function iconStroke(paths: string | readonly string[]): number {
   const list = typeof paths === 'string' ? [paths] : paths;
   return list.length > 0 && list.every(d => LINE_PATHS.has(d)) ? ICON_LINE_STROKE : ICON_STROKE;

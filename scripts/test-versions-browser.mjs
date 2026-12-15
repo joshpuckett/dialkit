@@ -30,7 +30,7 @@ const gallery = target => {
     thumbs: strip.getByRole('option'),
     thumb: name => strip.getByRole('option', { name, exact: true }),
     // Each thumbnail's name, the text a double-click renames.
-    labels: strip.getByTitle('Double-click to rename'),
+    labels: strip.getByTitle('Double-click to rename', { exact: true }),
     card: name => grid.getByRole('button', { name, exact: true }),
     // The grid has finished zooming out once its cards hold still.
     gridAtRest: () => grid.getByRole('button').first().click({ trial: true }),
@@ -50,10 +50,12 @@ try {
   });
   const ui = gallery(page);
 
-  // One version: no thumbnails, no grid toggle.
+  // V3 always reserves the compact strip, including a single captured version.
   await ui.create.waitFor();
-  assert.equal(await ui.strip.isVisible(), false);
-  assert.equal(await ui.toggle.isVisible(), false);
+  assert.equal(await ui.strip.isVisible(), true);
+  assert.equal(await ui.toggle.isVisible(), true);
+  assert.equal(await ui.thumbs.count(), 1);
+  assert.equal(await ui.toggle.getAttribute('data-total'), '1');
 
   await ui.create.click();
   // The shutter flashes opaque white over the page before the flight.
@@ -72,7 +74,7 @@ try {
   assert.deepEqual(await ui.labels.allInnerTexts(), ['V1', 'V2']);
 
   // Inline rename.
-  await ui.labels.nth(1).dblclick();
+  await ui.thumb('V2').dblclick();
   await page.keyboard.type('Ember');
   await page.keyboard.press('Enter');
   assert.equal(await ui.labels.nth(1).innerText(), 'Ember');
@@ -83,6 +85,7 @@ try {
   await ui.toggle.click();
   assert.equal(await ui.toggle.getAttribute('aria-pressed'), 'true');
   await ui.gridAtRest();
+  assert.equal(await ui.grid.getAttribute('data-theme'), 'dark');
   await ui.card('V1').click();
   await ui.gridClosed();
   assert.equal(await page.evaluate(() => kit.values.color), '#ff5b2e');
@@ -101,15 +104,23 @@ try {
   await ui.gridClosed();
   assert.equal(await page.evaluate(() => kit.values.color), '#2e6bff');
 
+  // In the v3 layout the gallery lives inside the collapsible panel header.
+  // Deletion removes the click target before the header receives the event.
+  assert.equal(await ui.strip.evaluate(strip => !!strip.closest('.dialkit-panel-toolbar')), true);
+  await ui.strip.getByRole('button', { name: 'Delete Ember' }).press('Enter');
+  assert.equal(await page.evaluate(() => kit.values.color), '#ff5b2e');
+  assert.equal(await page.locator('.dialkit-folder-root').getAttribute('data-open'), 'true');
+
   assert.deepEqual(errors, []);
+  await page.close();
   console.log('vanilla bundle: version gallery checks passed');
 
   // Every framework mounts the same gallery; check each packaged adapter.
   // Run node scripts/build-toolbar-fixtures.mjs and serve .toolbar-fixtures
   // on port 3011 (or set DIALKIT_FIXTURE_URL) to include them.
   const fixtures = process.env.DIALKIT_FIXTURE_URL || 'http://127.0.0.1:3011';
-  if (await fetch(`${fixtures}/react.html`).then(r => r.ok, () => false)) {
-    for (const name of ['react', 'solid', 'vue', 'svelte', 'vanilla']) {
+  if (await fetch(`${fixtures}/react.html`, { method: 'HEAD' }).then(r => r.ok, () => false)) {
+    for (const name of ['react', 'solid', 'vue', 'svelte', 'lit', 'vanilla']) {
       const fixture = await browser.newPage({ viewport: { width: 1280, height: 800 } });
       const fixtureErrors = [];
       fixture.on('pageerror', error => fixtureErrors.push(error.message));
@@ -117,13 +128,14 @@ try {
       const fui = gallery(fixture);
       const copy = fixture.getByRole('button', { name: 'Copy prompt', exact: true });
       await copy.waitFor();
-      assert.equal(await fui.toggle.isVisible(), false, `${name}: grid toggle hidden with one version`);
+      assert.equal(await fui.toggle.isVisible(), true, `${name}: V1 grid toggle`);
+      assert.equal(await fui.thumb('V1').isVisible(), true, `${name}: V1 thumbnail`);
       await fui.create.click();
       const white = await fixture.locator('.dialkit-appshot-shutter').evaluate(node => getComputedStyle(node).backgroundColor);
       assert.equal(white, 'rgb(255, 255, 255)', `${name}: white flash`);
       await fixture.locator('.dialkit-appshot').waitFor({ state: 'detached' });
       assert.equal(await fui.thumbs.locator('img').count(), 2, `${name}: two thumbnails`);
-      await fui.labels.nth(1).dblclick();
+      await fui.thumb('V2').press('F2');
       await fixture.keyboard.type('Ember');
       await fixture.keyboard.press('Enter');
       assert.equal(await fui.labels.nth(1).innerText(), 'Ember', `${name}: rename`);

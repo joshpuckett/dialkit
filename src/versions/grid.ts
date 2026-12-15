@@ -11,6 +11,7 @@
 // interrupted transition continues from wherever the camera currently is.
 
 import { ICON_CLOSE } from '../icons';
+import { DEFAULT_THEME, type DialTheme } from '../theme';
 import { element, icon } from '../vanilla/dom';
 import { GALLERY_SPRING } from './spring';
 import type { Thumbnail } from './thumbnails';
@@ -24,7 +25,7 @@ export type GridVersion = {
 export type VersionGridOptions = {
   versions: GridVersion[];
   activeKey: string;
-  theme?: 'light' | 'dark' | 'system';
+  theme?: DialTheme;
   /** Load a version into the live page. Called before the zoom-in starts. */
   onSelect: (key: string) => void;
   /** Rename a version (double-click its name). */
@@ -59,7 +60,7 @@ export function openVersionGrid(options: VersionGridOptions): VersionGridHandle 
   let animations: Animation[] = [];
 
   const overlay = element('div', 'dialkit-version-overlay');
-  overlay.dataset.theme = options.theme ?? 'system';
+  overlay.dataset.theme = options.theme ?? DEFAULT_THEME;
   overlay.setAttribute('role', 'dialog');
   overlay.setAttribute('aria-label', 'Versions');
 

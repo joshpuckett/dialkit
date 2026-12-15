@@ -22,6 +22,12 @@ export function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<
     node.setAttribute(key, String(value));
   return node;
 }
+/** Twenty equal time intervals with a taller mark at each quarter. */
+export function timeMarksPath(left: number, right: number, height: number, unit = 1): string {
+  return Array.from({ length: 21 }, (_, i) =>
+    `M${left + (right - left) * i / 20} ${height - 8 * unit}v-${(i % 5 ? 5 : 11) * unit}`
+  ).join(' ');
+}
 /** An outlined icon in the 16-grid house style (icons.ts), drawn at 16px. Class dialkit-glyph gives it the one icon colour. */
 export function icon(paths: string | readonly string[], className = '') {
   const node = svg('svg', { class: className ? `dialkit-glyph ${className}` : 'dialkit-glyph', viewBox: ICON_VIEWBOX, fill: 'none', stroke: 'currentColor', 'stroke-width': iconStroke(paths), 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' });

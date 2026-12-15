@@ -6,6 +6,7 @@ import { ICON_CLOSE, ICON_CHEVRON, ICON_PANEL, iconStroke } from '../icons';
 import { element, icon, placeNode, svg } from './dom';
 import { createSpringValue } from './animation';
 import { springFromRest } from './springs';
+import { createPanelMorph } from './panel-morph';
 
 export interface FolderProps {
   title: string;
@@ -96,6 +97,7 @@ export function mountFolder(host: HTMLElement, initial: FolderProps, adopt: Fold
   // A plain folder springs its height; closed, it leaves layout and the tab order.
   let priming = false;
   const finishFold = () => {
+    delete content.dataset.folding;
     content.style.height = '';
     content.style.display = open ? '' : 'none';
   };
@@ -106,6 +108,7 @@ export function mountFolder(host: HTMLElement, initial: FolderProps, adopt: Fold
       finishFold();
   }, FOLD_SPRING, 0.5);
   const fold = () => {
+    content.dataset.folding = 'true';
     content.inert = !open;
     if (!height.isAnimating()) {
       // Start from where the content is: nothing when closed, its full height when open.
@@ -130,13 +133,28 @@ export function mountFolder(host: HTMLElement, initial: FolderProps, adopt: Fold
     node.style.transform = scale === 1 ? '' : `scale(${scale})`;
   }, PRESS_SPRING, 0.001);
 
-  const drawPanelIcon = () => {
+  const drawPanelIcon = (target: SVGElement, expanded: boolean) => {
     // Open: the close icon. Closed: the panel, its tracks filled and its knobs filled and stroked.
-    glyph.setAttribute('stroke-width', String(iconStroke(open ? ICON_CLOSE : [])));
-    glyph.replaceChildren(...(open
+    target.setAttribute('stroke-width', String(iconStroke(expanded ? ICON_CLOSE : [])));
+    target.replaceChildren(...(expanded
       ? [svg('path', { d: ICON_CLOSE })]
       : [svg('path', { d: ICON_PANEL.path, fill: 'currentColor', stroke: 'none' }), ...ICON_PANEL.circles.map(circle => svg('circle', { ...circle, fill: 'currentColor' }))]));
   };
+
+  // data-collapsed is the requested state. The bubble layout only takes
+  // over once the shared surface has contracted around its icon.
+  const layout = (expanded: boolean) => {
+    drawPanelIcon(glyph, expanded);
+    titleRow.style.display = toolbar.style.display = content.style.display = expanded ? '' : 'none';
+    node.toggleAttribute('data-bubble', !expanded);
+    if (!inline) Object.assign(node.style, expanded ? OPEN_PANEL : COLLAPSED_PANEL);
+  };
+  let morph: ReturnType<typeof createPanelMorph> | undefined;
+  if (isRoot && !inline) {
+    const badge = icon([], 'dialkit-morph-badge');
+    drawPanelIcon(badge, false);
+    morph = createPanelMorph(node, folder, badge, open, layout);
+  }
 
   let sectionTransition: ReturnType<typeof createPanelSectionTransition> | undefined;
   /** Shows the current `open`. `animate` is false for the first paint. */
@@ -144,15 +162,12 @@ export function mountFolder(host: HTMLElement, initial: FolderProps, adopt: Fold
     folder.dataset.open = String(open);
     top.setAttribute('aria-expanded', String(open));
     if (isRoot) {
-      // The panel and its bubble swap at once; only the press scale moves.
-      drawPanelIcon();
-      titleRow.style.display = open ? '' : 'none';
-      toolbar.style.display = open ? '' : 'none';
-      content.style.display = open ? '' : 'none';
-      content.inert = !open;
+      content.inert = toolbar.inert = !open;
+      if (animate && morph) {
+        press.stop();
+        morph.change(open);
+      } else layout(open);
       node.dataset.collapsed = String(!open);
-      if (!inline)
-        Object.assign(node.style, open ? OPEN_PANEL : COLLAPSED_PANEL);
       return;
     }
     if (animate)
@@ -181,9 +196,9 @@ export function mountFolder(host: HTMLElement, initial: FolderProps, adopt: Fold
     props.onOpenChange?.(next);
   };
   header.addEventListener('click', event => {
-    // The toolbar's buttons are not the header. Their clicks pass untouched, so a
-    // framework that hears events further up still gets them.
-    if (toolbar.contains(event.target as Node))
+    // Deleting a version detaches its button before the click bubbles here.
+    // The original event path still identifies the toolbar.
+    if (event.composedPath().includes(toolbar))
       return;
     // The collapsed bubble's own click handler must not toggle a second time.
     event.stopPropagation();
@@ -196,7 +211,7 @@ export function mountFolder(host: HTMLElement, initial: FolderProps, adopt: Fold
         toggle();
     });
     node.addEventListener('pointerdown', event => {
-      if (open || stopPress)
+      if (open || stopPress || node.hasAttribute('data-morphing'))
         return;
       stopPress = startPointerGesture(event, null, {
         end() {
@@ -215,6 +230,8 @@ export function mountFolder(host: HTMLElement, initial: FolderProps, adopt: Fold
   const stopHeader = isRoot ? observePanelHeader(folder) : undefined;
   return {
     element: node,
+    folder,
+    header,
     /** Where the folder's children go. */
     body,
     toolbar,
@@ -238,6 +255,7 @@ export function mountFolder(host: HTMLElement, initial: FolderProps, adopt: Fold
       height.stop();
       rotation.stop();
       press.stop();
+      morph?.finish();
       stopHeader?.();
       sectionTransition?.destroy();
       if (!adopted) {

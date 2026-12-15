@@ -3,7 +3,9 @@ import type { EasingConfig } from './store/DialStore';
 export type BezierPoints = EasingConfig['ease'];
 export type GraphPoint = { x: number; y: number };
 
-const clampY = (value: number) => Math.max(-1, Math.min(2, value));
+const MIN_Y = -1;
+const MAX_Y = 2;
+const clampY = (value: number) => Math.max(MIN_Y, Math.min(MAX_Y, value));
 
 export const easingPresets: Record<string, BezierPoints> = {
   linear: [0, 0, 1, 1],
@@ -34,17 +36,20 @@ export function normalizeEase(ease: BezierPoints): BezierPoints {
   }) as BezierPoints;
 }
 
-/** Fit both axes equally so the 0→1 reference stays at 45°, including during overshoot. */
-export function fitEasingGraph(ease: BezierPoints, width: number, height: number) {
+/** Give the unit curve two thirds of the plot height, leaving space for overshoot.
+ * During a drag the initial points determine the axes until release. */
+export function fitEasingGraph(ease: BezierPoints, width: number, height: number, basis = ease) {
   const value = normalizeEase(ease);
-  // The 24px handle target can reach the edge without clipping its circle or focus ring.
-  const padding = Math.min(12, width / 4, height / 4);
-  const radiusY = Math.max(0.5, Math.abs(value[1] - 0.5), Math.abs(value[3] - 0.5));
-  const unit = Math.min(width - padding * 2, (height / 2 - padding) / radiusY);
-  const scale = { x: unit, y: unit };
+  const inset = Math.min(12, width / 4, height / 4);
+  const span = width - 2 * Math.min(width / 10, 24);
+  const min = Math.min(0, basis[1], basis[3]);
+  const max = Math.max(1, basis[1], basis[3]);
+  const scale = { x: span, y: Math.min(height * 2 / 3, (height - 2 * inset) / (max - min)) };
+  const baseline = Math.max(inset + max * scale.y,
+    Math.min((height + scale.y) / 2, height - inset + min * scale.y));
   const project = (x: number, y: number): GraphPoint => ({
-    x: width / 2 + (x - 0.5) * scale.x,
-    y: height / 2 - (y - 0.5) * scale.y,
+    x: (width - span) / 2 + x * scale.x,
+    y: baseline - y * scale.y,
   });
   return { scale, start: project(0, 0), end: project(1, 1), handles: [project(value[0], value[1]), project(value[2], value[3])] };
 }
@@ -68,13 +73,4 @@ export function easingHandleFromKey(ease: BezierPoints, handle: 0 | 1, key: stri
   if (key === 'ArrowRight') return moveEasingHandle(ease, handle, delta, 0, scale);
   if (key === 'ArrowUp') return moveEasingHandle(ease, handle, 0, -delta, scale);
   if (key === 'ArrowDown') return moveEasingHandle(ease, handle, 0, delta, scale);
-}
-
-/** Stop the tangent at the handle's outer radius, including when the handle meets an endpoint. */
-export function easingGuideEnd(start: GraphPoint, handle: GraphPoint, radius = 5): GraphPoint {
-  const dx = handle.x - start.x;
-  const dy = handle.y - start.y;
-  const distance = Math.hypot(dx, dy);
-  if (distance <= radius) return { ...start };
-  return { x: handle.x - dx / distance * radius, y: handle.y - dy / distance * radius };
 }

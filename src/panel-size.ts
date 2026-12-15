@@ -41,6 +41,32 @@ type PanelFold = {
   frame: number;
 };
 
+// In a grid of independently scrolling sections, animate the row boundaries
+// together. The toolbar and controls stay at their natural sizes behind the clip.
+const gridFolds = new WeakMap<HTMLElement, () => void>();
+
+function foldGrid(grid: HTMLElement, section: Pick<SectionFold, 'content' | 'toolbar' | 'open'>) {
+  const rows = () => getComputedStyle(grid).gridTemplateRows;
+  const from = rows();
+  gridFolds.get(grid)?.();
+  finishSectionFold(section);
+  const to = rows();
+  if (from === to || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+  // Keep the closing contents visible until their row has disappeared.
+  section.content.style.display = section.toolbar.style.display = '';
+  const animation = grid.animate([{ gridTemplateRows: from }, { gridTemplateRows: to }],
+    { duration: 260, easing: 'cubic-bezier(.25,.8,.25,1)' });
+  const finish = () => {
+    animation.onfinish = null;
+    animation.cancel();
+    finishSectionFold(section);
+    gridFolds.delete(grid);
+  };
+  animation.onfinish = finish;
+  gridFolds.set(grid, finish);
+}
+
 const panelFolds = new WeakMap<HTMLElement, PanelFold>();
 
 function finishSectionFold(section: Pick<SectionFold, 'content' | 'toolbar' | 'open'>) {
@@ -67,6 +93,11 @@ export function createPanelSectionTransition(folder: HTMLElement, initiallyOpen:
     setOpen(next: boolean) {
       if (next === open) return;
       open = next;
+      const grid = folder.parentElement;
+      if (grid && getComputedStyle(grid).getPropertyValue('--dial-clip-sections').trim() === '1') {
+        foldGrid(grid, { content, toolbar, open });
+        return;
+      }
       panel = folder.closest<HTMLElement>('.dialkit-panel-inner');
       if (!panel) {
         finishSectionFold({ content, toolbar, open });
@@ -155,6 +186,7 @@ export function createPanelSectionTransition(folder: HTMLElement, initiallyOpen:
       tick(started);
     },
     destroy() {
+      if (folder.parentElement) gridFolds.get(folder.parentElement)?.();
       if (!panel) return;
       const group = panelFolds.get(panel);
       group?.sections.delete(folder);

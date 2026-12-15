@@ -89,6 +89,10 @@ export function mountSegmentedControl<T extends string>(host: HTMLElement, initi
     if (rebuilt || index !== activeIndex) {
       mark(activeIndex, false);
       mark(activeIndex = index, true);
+      // A canvas tool can be dismissed, leaving both choices inactive.
+      pill.hidden = index < 0;
+      if (index < 0 && buttons.length) buttons[0].tabIndex = 0;
+      else if (index > 0) buttons[0].tabIndex = -1;
       if (rebuilt && !first)
         measure();
       placePill(!rebuilt);

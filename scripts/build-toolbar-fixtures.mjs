@@ -15,14 +15,23 @@ const entries = {
   react: `import React from 'react'; import {createRoot} from 'react-dom/client'; import {DialRoot,useDialKit} from 'dialkit'; function App(){useDialKit('Fixture',${config});return React.createElement(DialRoot,{defaultOpen:true,theme:'light'});}createRoot(document.getElementById('app')).render(React.createElement(App));`,
   solid: `import {render} from 'solid-js/web'; import {createComponent} from 'solid-js'; import {DialRoot,createDialKit} from 'dialkit/solid'; function App(){createDialKit('Fixture',${config});return createComponent(DialRoot,{defaultOpen:true,theme:'light'});}render(()=>createComponent(App,{}),document.getElementById('app'));`,
   vue: `import {createApp,h} from 'vue';import {DialRoot,useDialKit} from 'dialkit/vue';createApp({setup(){useDialKit('Fixture',${config});return ()=>h(DialRoot,{defaultOpen:true,theme:'light'});}}).mount('#app');`,
+  lit: `import {LitElement, html} from 'lit';
+    import {createDialKit} from 'dialkit/lit';
+    class Fixture extends LitElement {
+      kit = createDialKit(this, 'Fixture', ${config});
+      render() { return html\`<dialkit-root theme=\${new URLSearchParams(location.search).get('theme') || 'light'}></dialkit-root>\`; }
+    }
+    customElements.define('fixture-app', Fixture);
+    document.getElementById('app').append(document.createElement('fixture-app'));`,
   vanilla: `import {createDialKit,createDialRoot} from 'dialkit/vanilla';createDialKit('Fixture',${config});createDialRoot({defaultOpen:true,theme:'light'});`,
   svelte: `import {mount} from 'svelte';import App from './Fixture.svelte';mount(App,{target:document.getElementById('app')});`,
 };
 const timelineConfig = `{ enter: { at: 0, duration: 0.5, from: { opacity: 0 }, to: { opacity: 1 } } }`;
-for (const name of ["react", "solid", "vue", "vanilla"]) {
+for (const name of ["react", "solid", "vue", "lit", "vanilla"]) {
   let source = entries[name]
     .replaceAll(config, timelineConfig)
     .replaceAll("DialRoot", "DialTimeline")
+    .replaceAll("dialkit-root", "dialkit-timeline")
     .replaceAll("useDialKit", "useDialTimeline")
     .replaceAll("createDialKit", "createDialTimeline");
   if (name === "vanilla")
@@ -81,7 +90,7 @@ for (const [name, entry] of Object.entries(entries)) {
     conditions: ["browser", "svelte"],
     nodePaths: [path.join(root, "node_modules")],
     alias: Object.fromEntries(
-      ["store", "solid", "vue", "vanilla", "svelte", "timeline"]
+      ["store", "solid", "vue", "lit", "vanilla", "svelte", "timeline"]
         .map((n) => ["dialkit/" + n, path.join(root, "dist", n, "index.js")])
         .concat([["dialkit", path.join(root, "dist/index.js")]]),
     ),

@@ -3,8 +3,11 @@
 // framework mounts the same thing.
 
 import { DialStore } from '../store/DialStore';
+import { editedPaths } from '../store/changes';
+import { currentRevision } from '../store/store';
 import { subscribeSourceWriter } from '../source-writer';
 import { ICON_CLOSE, ICON_PLUS } from '../icons';
+import { bindStrip } from './strip';
 import { element, icon, svg, versionsIcon, type Mounted } from '../vanilla/dom';
 import { ArrivalStore, saveVersionWithAppshot } from './appshot';
 import { deleteVersion, listVersions, openVersionsOverview, renameVersion, selectVersion, watchVersionThumbnails } from './controller';
@@ -32,7 +35,7 @@ export interface VersionGalleryProps {
   theme?: 'light' | 'dark' | 'system';
 }
 
-export function mountVersionGallery(host: HTMLElement, initial: VersionGalleryProps): Mounted<VersionGalleryProps> {
+export function mountVersionGallery(host: HTMLElement, initial: VersionGalleryProps): Mounted<VersionGalleryProps> & { element: HTMLElement } {
   let props = initial;
   let overview: VersionGridHandle | null = null;
   let opening = false;
@@ -45,7 +48,9 @@ export function mountVersionGallery(host: HTMLElement, initial: VersionGalleryPr
   const actions = element('div', 'dialkit-versions-actions');
   const save = element('button', 'dialkit-versions-button');
   save.dataset.primary = 'true';
-  save.append(icon(ICON_PLUS), 'New version');
+  save.setAttribute('aria-label', 'New version');
+  save.title = 'New version';
+  save.append(icon(ICON_PLUS));
   const toggle = element('button', 'dialkit-versions-button');
   toggle.dataset.icon = 'true';
   toggle.append(versionsIcon());
@@ -54,7 +59,8 @@ export function mountVersionGallery(host: HTMLElement, initial: VersionGalleryPr
   strip.setAttribute('role', 'listbox');
   strip.setAttribute('aria-label', 'Versions');
   root.append(actions, strip);
-  host.prepend(root);
+  host.append(root);
+  let selected: HTMLElement | undefined;
 
   const thumbs = new Map<string, HTMLElement>();
 
@@ -78,10 +84,8 @@ export function mountVersionGallery(host: HTMLElement, initial: VersionGalleryPr
     const versions = listVersions(panelId);
     const activeKey = versionKey(DialStore.getActivePresetId(panelId));
     const arrival = ArrivalStore.get(panelId);
-    const many = versions.length > 1;
-
     root.dataset.panel = panelId;
-    toggle.hidden = !many;
+    toggle.dataset.total = String(versions.length);
     toggle.setAttribute('aria-pressed', String(!!overview || opening));
     root.toggleAttribute('data-overview', !!overview);
     syncCopy(!!overview);
@@ -89,8 +93,6 @@ export function mountVersionGallery(host: HTMLElement, initial: VersionGalleryPr
     save.disabled = busy();
     toggle.setAttribute('aria-label', `All versions (${versions.length})`);
     toggle.title = `All versions (${versions.length})`;
-    // Thumbnails appear once there's something to compare.
-    strip.hidden = !many;
 
     const keys = new Set(versions.map((v) => v.key));
     for (const [key, node] of thumbs) {
@@ -102,6 +104,7 @@ export function mountVersionGallery(host: HTMLElement, initial: VersionGalleryPr
       node.dataset.active = String(version.key === activeKey);
       frame.setAttribute('aria-selected', String(version.key === activeKey));
       frame.setAttribute('aria-label', version.name);
+      frame.title = version.name + ' · Double-click to rename';
       if (arrival?.key === version.key) node.dataset.arrival = arrival.stage;
       else delete node.dataset.arrival;
 
@@ -120,6 +123,15 @@ export function mountVersionGallery(host: HTMLElement, initial: VersionGalleryPr
 
       if (strip.children[index] !== node) strip.insertBefore(node, strip.children[index] ?? null);
     });
+    const active = thumbs.get(activeKey);
+    if (active && active !== selected) {
+      selected = active;
+      const inset = parseFloat(getComputedStyle(strip).paddingLeft) || 0;
+      const left = active.offsetLeft - inset;
+      const right = left + active.offsetWidth + inset * 2 - strip.clientWidth;
+      if (left < strip.scrollLeft) strip.scrollLeft = left;
+      else if (right > strip.scrollLeft) strip.scrollLeft = right;
+    }
   };
 
   const createThumb = (key: string) => {
@@ -172,6 +184,12 @@ export function mountVersionGallery(host: HTMLElement, initial: VersionGalleryPr
     input.focus();
     input.select();
   };
+
+  const stopStrip = bindStrip(strip, target => {
+    const node = target.closest<HTMLElement>('.dialkit-version-thumb');
+    const label = node?.querySelector<HTMLElement>('span.dialkit-version-thumb-label');
+    if (!busy() && node?.dataset.version && label) rename(node.dataset.version, label);
+  });
 
   // Bring the outgoing version's thumbnail up to date before leaving it. While
   // that capture runs, the latest pick wins.
@@ -228,12 +246,21 @@ export function mountVersionGallery(host: HTMLElement, initial: VersionGalleryPr
   window.addEventListener('resize', syncAspect);
 
   let watcher = watchVersionThumbnails(props.panelId);
-  let stopStore = DialStore.subscribe(props.panelId, render);
+  // An ordinary control edit cannot change the selected version, labels or
+  // thumbnails. The watcher tracks staleness independently of the gallery DOM.
+  let snapshot = currentRevision(props.panelId);
+  const onPanel = () => {
+    const previous = snapshot;
+    snapshot = currentRevision(props.panelId);
+    if (snapshot !== previous && !editedPaths(previous, snapshot)) render();
+  };
+  let stopStore = DialStore.subscribe(props.panelId, onPanel);
   const stopThumbnails = ThumbnailStore.subscribe(render);
   const stopArrivals = ArrivalStore.subscribe(render);
   render();
 
   return {
+    element: root,
     update(next) {
       if (next.panelId !== props.panelId) {
         watcher.stop();
@@ -241,7 +268,8 @@ export function mountVersionGallery(host: HTMLElement, initial: VersionGalleryPr
         thumbs.forEach((node) => node.remove());
         thumbs.clear();
         watcher = watchVersionThumbnails(next.panelId);
-        stopStore = DialStore.subscribe(next.panelId, render);
+        snapshot = currentRevision(next.panelId);
+        stopStore = DialStore.subscribe(next.panelId, onPanel);
       }
       props = next;
       render();
@@ -250,6 +278,7 @@ export function mountVersionGallery(host: HTMLElement, initial: VersionGalleryPr
       destroyed = true;
       overview?.close();
       syncCopy(false);
+      stopStrip();
       stopWriter();
       watcher.stop();
       stopStore();

@@ -98,6 +98,18 @@ class TimelineStoreClass {
   private listCache: TimelineMeta[] | null = null;
   private rafId: number | null = null;
   private lastTick = 0;
+  private playbackRate = 1;
+
+  /** Page-wide preview speed. Durations, edits and seeks stay in authored seconds. */
+  getPlaybackRate(): number {
+    return this.playbackRate;
+  }
+
+  setPlaybackRate(rate: number): void {
+    if (!Number.isFinite(rate) || rate <= 0 || rate === this.playbackRate) return;
+    this.playbackRate = rate;
+    this.notifyGlobal();
+  }
 
   register(meta: TimelineMeta, options: { autoplay: boolean }): void {
     const existing = this.timelines.get(meta.id);
@@ -181,17 +193,21 @@ class TimelineStoreClass {
    */
   beginScrub(id: string): () => void {
     let scrub = this.scrubs.get(id);
-    if (!scrub) {
+    if (scrub) {
+      scrub.holds++;
+    } else {
       const transport = this.transports.get(id);
-      scrub = { holds: 0, resume: Boolean(transport?.playing) };
-      if (transport?.playing) {
+      if (!transport) return () => {};
+      // Install the first hold before notifying. A subscriber may request
+      // play/pause or acquire another hold from inside the pause notification.
+      scrub = { holds: 1, resume: transport.playing };
+      this.scrubs.set(id, scrub);
+      if (transport.playing) {
         this.transports.set(id, { ...transport, playing: false });
         this.notify(id);
       }
-      this.scrubs.set(id, scrub);
     }
     const held = scrub;
-    held.holds++;
     let ended = false;
     return () => {
       if (ended) return;
@@ -302,7 +318,7 @@ class TimelineStoreClass {
     this.rafId = null;
     // Advance by wall time. A backgrounded tab lands at the state it would
     // have reached, rather than silently slowing the animation on return.
-    const dt = Math.max(0, (now - this.lastTick) / 1000);
+    const dt = Math.max(0, (now - this.lastTick) / 1000) * this.playbackRate;
     this.lastTick = now;
 
     for (const [id, transport] of this.transports) {

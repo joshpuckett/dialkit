@@ -1,49 +1,43 @@
-# Dependencies
+# Dependencies and build output
 node_modules/
-
-# Build output (regenerated on install)
 dist/
 .svelte-kit/
+.vite/
+*.tsbuildinfo
 *.tgz
 
-# Generated artifacts from svelte-package
-src/store/DialStore.d.ts
-src/store/DialStore.d.ts.map
-src/svelte/theme-css.ts
-src/lit/theme-css.ts
+# Generated during packaging. Keep handwritten declarations such as shims.d.ts.
+/src/store/DialStore.d.ts
+/src/store/DialStore.d.ts.map
+/src/svelte/theme-css.ts
+/src/lit/theme-css.ts
 
-# Local timeline demo fixtures
-example/src/TimelineDemo.tsx
-example/src/TimelineSolo.tsx
-example/src/TimelineTest1.tsx
-example/src/TimelineTest2.tsx
-example/public/
+# Test output and local work
+/.scratch/
+/.toolbar-fixtures/
+coverage/
+playwright-report/
+test-results/
+*.log
+__pycache__/
 
-# Local controls preview
-example/controls.html
-example/src/Controls.tsx
-example/src/controls.css
-
-# Local showcase page
-example/showcase.html
-example/src/Showcase.tsx
-example/src/showcase-entry.tsx
-example/src/showcase.css
-example/src/assets/showcase/
-example/src/vite-env.d.ts
-
-# IDE
+# Local environment and tools
+/publish.sh
+.env
+.env.*
+!.env.example
 .vscode/
 .idea/
-
-# OS
 .DS_Store
-
-# Claude notes
 .claude-plan.md
 .claude/launch.json
+.claude/settings.local.json
 CLAUDE.md
 AGENTS.md
 
-# Generated adapter browser fixtures
-.toolbar-fixtures/
+# Local apps, release film, and the app-specific browser harness
+/example/
+/examples/
+/reel/
+/scripts/mini-apps/
+/scripts/test-apps-browser.mjs
