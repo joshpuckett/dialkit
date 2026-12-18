@@ -27,6 +27,41 @@ async function check(framework) {
     await slider('Fade start').press('ArrowRight');
     await slider('Fade end').press('ArrowLeft');
     assert.deepEqual((await values()).fade, [21, 79]);
+    const fadeStart = slider('Fade start'), fadeEnd = slider('Fade end');
+    const track = page.locator('.dialkit-range-row');
+    await fadeStart.press('PageUp');
+    await fadeEnd.press('PageDown');
+    await track.hover();
+    const rangeCursor = () => track.evaluate(el => getComputedStyle(el).cursor);
+    assert.equal(await rangeCursor(), 'grab');
+    await page.mouse.down();
+    assert.equal(await rangeCursor(), 'grabbing');
+    await page.mouse.up();
+    for (const handle of [fadeStart, fadeEnd]) {
+      await handle.hover();
+      assert.equal(await rangeCursor(), 'ew-resize');
+      assert.equal(await handle.getAttribute('data-target'), '');
+      assert.equal(await track.locator('[data-target]').count(), 1);
+    }
+    for (const [expected, dx] of [[69, -30], [0, 30], [100, -30]]) {
+      if (expected === 100) await fadeEnd.press('End');
+      await fadeStart.press(expected === 0 ? 'Home' : 'End');
+      if (expected === 0) await fadeEnd.press('Home');
+      assert.deepEqual((await values()).fade, [expected, expected]);
+      const [left, right, row] = await Promise.all([fadeStart.boundingBox(), fadeEnd.boundingBox(), track.boundingBox()]);
+      assert.equal((await track.locator('.dialkit-slider-fill').boundingBox()).width, 0);
+      assert.ok(Math.abs(right.x - left.x - 4) < 0.1);
+      const center = (left.x + right.x + left.width) / 2;
+      assert.ok(Math.abs(center - row.x - row.width * expected / 100) <= 5.1);
+      const box = dx < 0 ? left : right;
+      const x = box.x + box.width / 2, y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + dx, y);
+      await page.mouse.up();
+      const [a, b] = (await values()).fade;
+      assert.ok(dx < 0 ? a < expected && b === expected : a === expected && b > expected);
+    }
     await slider('Tilt').press('ArrowLeft');
     assert.equal((await values()).tilt, 359);
     await slider('Tilt').press('Enter');

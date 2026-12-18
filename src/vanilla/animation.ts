@@ -86,6 +86,8 @@ export interface SpringValue {
   jump(value: number): void;
   /** Springs to a target from the current position and velocity. */
   set(target: number, spring?: SpringOptions): void;
+  /** Adds velocity (units per second), up to `limit` either way, and lets the spring carry it out and back to the target. */
+  kick(velocity: number, limit?: number): void;
   isAnimating(): boolean;
   stop(): void;
 }
@@ -100,6 +102,11 @@ export function createSpringValue(initial: number, onChange: (value: number) => 
   let goal = initial;
   let velocity = 0;
   let params = springParams({ type: 'spring', ...defaults });
+  // 1/480s, or shorter for a spring so stiff or heavily damped (a small mass) that
+  // such a step would overshoot and diverge: half the spring's fastest time scale.
+  const stepFor = ({ stiffness, damping, mass }: SpringParams) =>
+    Math.min(1 / 480, 0.5 / Math.max(damping / mass, Math.sqrt(stiffness / mass)));
+  let maxStep = stepFor(params);
   let frame: number | null = null;
   let last = 0;
   const halt = () => {
@@ -109,12 +116,12 @@ export function createSpringValue(initial: number, onChange: (value: number) => 
     velocity = 0;
   };
   const tick = (now: number) => {
-    // Fixed small steps keep stiff springs stable; a long frame is capped so a
+    // Small steps keep stiff springs stable; a long frame is capped so a
     // background tab does not explode the integration.
     let remaining = Math.min(0.064, Math.max(0, (now - last) / 1000));
     last = now;
     while (remaining > 0) {
-      const dt = Math.min(remaining, 1 / 480);
+      const dt = Math.min(remaining, maxStep);
       const acceleration = (-params.stiffness * (value - goal) - params.damping * velocity) / params.mass;
       velocity += acceleration * dt;
       value += velocity * dt;
@@ -140,8 +147,10 @@ export function createSpringValue(initial: number, onChange: (value: number) => 
     },
     set(next, spring) {
       goal = next;
-      if (spring)
+      if (spring) {
         params = springParams({ type: 'spring', ...spring });
+        maxStep = stepFor(params);
+      }
       if (prefersReducedMotion() || typeof requestAnimationFrame !== 'function') {
         halt();
         value = goal;
@@ -149,6 +158,15 @@ export function createSpringValue(initial: number, onChange: (value: number) => 
         return;
       }
       if (frame === null && value !== goal) {
+        last = performance.now();
+        frame = requestAnimationFrame(tick);
+      }
+    },
+    kick(push, limit = Infinity) {
+      if (prefersReducedMotion() || typeof requestAnimationFrame !== 'function')
+        return;
+      velocity = Math.max(-limit, Math.min(limit, velocity + push));
+      if (frame === null) {
         last = performance.now();
         frame = requestAnimationFrame(tick);
       }

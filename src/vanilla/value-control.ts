@@ -1,12 +1,17 @@
-import { handleSliderKey, sliderKeyValue } from '../control-keyboard';
+import { handleSliderKey, sliderKeyDirection, sliderKeyValue } from '../control-keyboard';
 import { decimalsForStep } from '../numeric';
 import { startPointerGesture, type StopGesture } from '../pointer-gesture';
-import { anchors, bounds, stepAngle, vectorLabel, vectorUnit, type Bounds, type ControlSpec, type MonitorConfig, type ProgressConfig, type VectorValue } from '../value-controls';
+import { anchors, bounds, snap, stepAngle, vectorLabel, vectorUnit, type Bounds, type ControlSpec, type MonitorConfig, type ProgressConfig, type VectorValue } from '../value-controls';
 import { TimelineStore } from '../store/TimelineStore';
 import type { DialValue } from '../store/types';
 import { ICON_LINK, ICON_PLUS } from '../icons';
-import { element, icon, svg, type Mounted } from './dom';
-import { mountSlider } from './slider';
+import { element, icon, observeSize, svg, type Mounted } from './dom';
+import { FILL_SPRING, mountSlider } from './slider';
+import { rangeHandle, rangeHit } from './handle-geometry';
+import { createAim, onGlide } from './glide';
+import { prefersReducedMotion, springEasing } from './animation';
+import { createRubberBand } from './rubber-band';
+import { createHandleDodge } from './handle-dodge';
 import { createPlayPauseMorph } from './timeline/motion';
 
 type Props = {
@@ -15,6 +20,9 @@ type Props = {
   value?: DialValue;
   onChange: (value: DialValue) => void;
 };
+
+// How close (px) a range handle may come to the label, lock icon or value before it fades.
+const RANGE_HANDLE_CLEARANCE = 8;
 
 const DIE = 'M5 2H11Q14 2 14 5V11Q14 14 11 14H5Q2 14 2 11V5Q2 2 5 2Z M5 5h.35M10.65 5H11M8 8h.16M5 11h.35M10.65 11H11';
 
@@ -92,8 +100,9 @@ function numeric(row: HTMLElement, label: string, spec: Exclude<ControlSpec, { t
   let value: number | VectorValue;
   let gesture: StopGesture | null = null;
   const paints: (() => void)[] = [];
+  const stops: (() => void)[] = [];
   type Drag = (next: PointerEvent, dx: number) => void;
-  function drag(el: HTMLElement, begin: (event: PointerEvent) => Drag | undefined, tap?: () => void) {
+  function drag(el: HTMLElement, begin: (event: PointerEvent) => Drag | undefined, tap?: () => void, finish?: (cancelled: boolean, last?: PointerEvent) => void) {
     el.classList.add('dialkit-scrubbable');
     el.onpointerdown = event => {
       if (gesture || event.button || !event.isPrimary || (event.target as Element).closest('button, input')) return;
@@ -113,6 +122,7 @@ function numeric(row: HTMLElement, label: string, spec: Exclude<ControlSpec, { t
         end(cancelled, last) {
           gesture = null;
           el.removeAttribute('data-dragging');
+          finish?.(cancelled, last);
           if (cancelled) change(before);
           else if (!moved && last && Math.hypot(last.clientX - event.clientX, last.clientY - event.clientY) < 3) tap?.();
         },
@@ -201,7 +211,6 @@ function numeric(row: HTMLElement, label: string, spec: Exclude<ControlSpec, { t
     const out = element('span', 'dialkit-value-number');
     const digits = numberText(out, spec.unit);
     row.append(band, out);
-    const ratio = (v: number) => (v - min) / (max - min) * 100;
     const updateEnd = (pair: VectorValue, index: number, v: number) =>
       change(index ? [pair[0], Math.max(pair[0], v)] : [Math.min(pair[1], v), pair[1]]);
     const handles = ['start', 'end'].map((side, index) => {
@@ -214,37 +223,137 @@ function numeric(row: HTMLElement, label: string, spec: Exclude<ControlSpec, { t
         if (next === undefined) return;
         e.preventDefault();
         e.stopPropagation();
+        // A key that would take an end past its own bound bumps the row instead.
+        const direction = sliderKeyDirection(e.key);
+        if (next === pair[index] && (index ? direction > 0 && next >= max : direction < 0 && next <= min))
+          stretch.bump(direction as 1 | -1);
         updateEnd(pair, index, next);
       };
       paints.push(() => {
         const pair = value as VectorValue;
-        handle.style.left = ratio(pair[index]) + '%';
+        handle.style.left = rangeHandle(pair, index, min, max).css;
         setSlider(handle, label + ' ' + side, pair[index], index ? pair[0] : min, index ? max : pair[1], format(pair[index], axis, spec.unit));
       });
       return handle;
     });
+    const stretch = createRubberBand(row);
+    stops.push(() => stretch.stop());
+    // Springing to the next value (a tap on the track, a restored default): the band and
+    // handles ease there for one move, with the slider fill's spring.
+    let glideTimer: ReturnType<typeof setTimeout> | undefined;
+    const moving = [band, ...handles];
+    const settle = () => {
+      clearTimeout(glideTimer);
+      moving.forEach(el => { el.style.transition = ''; });
+    };
+    const glide = () => {
+      if (prefersReducedMotion()) return;
+      const { duration, easing } = springEasing(FILL_SPRING);
+      for (const el of moving) el.style.transition = `left ${duration}ms ${easing}, width ${duration}ms ${easing}`;
+      clearTimeout(glideTimer);
+      glideTimer = setTimeout(settle, duration + 100);
+    };
+    stops.push(onGlide(row, glide), settle);
+    let target: HTMLElement | null = null;
+    const highlight = (next: HTMLElement | null) => {
+      if (next === target) return;
+      target?.removeAttribute('data-target');
+      next?.setAttribute('data-target', '');
+      target = next;
+    };
+    const pick = (e: MouseEvent, rect: DOMRect) => {
+      const hit = rangeHit(value as VectorValue, min, max, rect.width, e.clientX - rect.left);
+      highlight(hit.edge ? handles[hit.index] : hit.inside ? band : null);
+      return hit;
+    };
+    const aim = createAim(row);
+    // Measured once per hover, not on every move; a resize drops it.
+    let hoverRect: DOMRect | null = null;
+    const onAim = (e: MouseEvent) => {
+      if (gesture) return;
+      const { index, edge, inside, at } = pick(e, hoverRect ??= row.getBoundingClientRect());
+      if (edge || inside) return aim(null);
+      // Snapped as the store snaps a committed value, so the aim matches where a click lands.
+      aim({ end: index, value: snap(at, axis) });
+    };
+    const onEnter = () => { hoverRect = null; };
+    const offAim = () => {
+      if (!gesture) highlight(null);
+      aim(null);
+    };
+    row.addEventListener('mouseenter', onEnter);
+    row.addEventListener('mousemove', onAim);
+    row.addEventListener('mouseleave', offAim);
+    stops.push(() => {
+      row.removeEventListener('mouseenter', onEnter);
+      row.removeEventListener('mousemove', onAim);
+      row.removeEventListener('mouseleave', offAim);
+    });
     drag(row, e => {
       const pair = value as VectorValue, [a, b] = pair;
-      const rect = row.getBoundingClientRect();
-      const scale = (max - min) / rect.width;
-      const at = min + (e.clientX - rect.left) * scale;
-      const index = at < (a + b) / 2 ? 0 : 1;
-      const edge = Math.abs(pair[index] - at) <= scale * 10;
-      if (!edge && at > a && at < b) return (_, dx) => {
+      const rect = hoverRect = row.getBoundingClientRect();
+      aim(null);
+      const { index, edge, inside, scale, at } = pick(e, rect);
+      if (!edge && !inside) highlight(handles[index]);
+      // The row stretches by how far the moving end would pass min or max, not by where the pointer is.
+      stretch.press(rect, 0);
+      const overshoot = (low: number, high: number) =>
+        stretch.overshoot(low < min ? (low - min) / scale : high > max ? (high - max) / scale : 0);
+      if (!edge && inside) return (_, dx) => {
+        overshoot(a + dx * scale, b + dx * scale);
         const delta = Math.max(min - a, Math.min(max - b, Math.round(dx * scale / step) * step));
         change([a + delta, b + delta]);
       };
       handles[index].focus({ preventScroll: true });
       const start = edge ? pair[index] : at;
-      if (!edge) updateEnd(pair, index, at);
-      return (_, dx) => updateEnd(pair, index, start + dx * scale);
+      // A tap on the track springs the nearer end there, as on a slider; a drag then follows at once.
+      if (!edge) {
+        glide();
+        updateEnd(pair, index, at);
+      }
+      return (_, dx) => {
+        if (Math.abs(dx) >= 3) settle();
+        const end = start + dx * scale;
+        // Each end only pulls past its own bound; past the other end it just stops there.
+        overshoot(index ? min : end, index ? end : max);
+        updateEnd(pair, index, end);
+      };
+    }, undefined, (cancelled, last) => {
+      if (cancelled) stretch.reset();
+      else stretch.release();
+      if (!cancelled && last?.pointerType === 'mouse' && row.matches(':hover')) onAim(last);
+      else highlight(null);
     });
     paints.push(() => {
       const [a, b] = value as VectorValue;
-      band.style.left = ratio(a) + '%';
+      band.style.left = (a - min) / (max - min) * 100 + '%';
       band.style.width = (b - a) / (max - min) * 100 + '%';
       digits.data = format(a, axis) + '–' + format(b, axis);
     });
+    // As on a slider, a handle fades out of the way over the label, the lock icon or the value.
+    const name = row.querySelector('.dialkit-value-label')?.firstChild;
+    const dodge = createHandleDodge(row, name ? [name as Text, out] : [out], RANGE_HANDLE_CLEARANCE, () => paintDodge());
+    let rowWidth = 0;
+    const paintDodge = () => {
+      const pair = value as VectorValue;
+      const [left, right] = handles.map((_, index) => rangeHandle(pair, index, min, max));
+      if (rowWidth) row.toggleAttribute('data-narrow', right.px(rowWidth) - left.px(rowWidth) < 20);
+      handles.forEach((handle, index) => {
+        // Parked at either end it fades too, like the slider's handle.
+        const atEnd = index ? pair[1] >= max : pair[0] <= min;
+        const dodged = atEnd || dodge.covers(index ? right : left);
+        if (handle.hasAttribute('data-dodge') !== dodged) handle.toggleAttribute('data-dodge', dodged);
+      });
+    };
+    paints.push(paintDodge);
+    stops.push(
+      observeSize(row, width => {
+        rowWidth = width;
+        hoverRect = null;
+        paintDodge();
+      }),
+      () => dodge.stop(),
+    );
   } else if (spec.type === 'vector') {
     let linked = spec.linked ?? false;
     const axes = spec.default.map((_, i) => bounds(spec, i));
@@ -329,7 +438,10 @@ function numeric(row: HTMLElement, label: string, spec: Exclude<ControlSpec, { t
       value = next as typeof value;
       paints.forEach(fn => fn());
     },
-    destroy() { gesture?.(false); },
+    destroy() {
+      gesture?.(false);
+      stops.forEach(stop => stop());
+    },
   };
 }
 
