@@ -502,16 +502,25 @@
 .dialkit-slider-hashmark {
   position: absolute;
   top: 50%;
-  width: 1px;
-  height: 8px;
+  width: 3px;
+  height: 3px;
   border-radius: 999px;
   transform: translateX(-50%) translateY(-50%);
-  background: rgba(255, 255, 255, 0);
+  /* Shown at rest, brighter while the slider is hovered or dragged. */
+  background: var(--dial-border);
   transition: background 200ms;
 }
 
 .dialkit-slider-active .dialkit-slider-hashmark {
   background: var(--dial-border-hover);
+}
+.dialkit-range-row:is(:hover, [data-dragging], :focus-within) .dialkit-slider-hashmark {
+  background: var(--dial-border-hover);
+}
+/* The handle sits on this dot: only the handle shows. */
+:is(.dialkit-slider, .dialkit-range-row) .dialkit-slider-hashmark[data-covered] {
+  background: transparent;
+  transition: none;
 }
 
 .dialkit-slider-active .dialkit-slider-value {
@@ -535,7 +544,7 @@
 .dialkit-slider-handle {
   position: absolute;
   top: 50%;
-  width: 3px;
+  width: 2px;
   height: 20px;
   border-radius: 999px;
   background: var(--dial-text-primary);
@@ -2622,6 +2631,13 @@
 .dialkit-slider:focus-visible .dialkit-slider-value,
 .dialkit-slider:focus-within .dialkit-slider-value { color: var(--dial-text-focus); }
 .dialkit-slider:focus-visible .dialkit-slider-fill { background: var(--dial-border-hover); }
+/* A slider's focus ring circles its handle, not the whole track, as on a range's handles. */
+.dialkit-root .dialkit-slider:focus-visible { outline: none; }
+.dialkit-slider:focus-visible .dialkit-slider-handle {
+  opacity: 1 !important;
+  outline: 1.5px solid var(--dial-focus-ring);
+  outline-offset: 2px;
+}
 .dialkit-select-option:focus-visible { background: var(--dial-surface-hover); color: var(--dial-text-focus); }
 /* Keep the focus edge on the whole field, including any axis label. */
 :is(.dialkit-text-input, .dialkit-color-value, .dialkit-color-css-input, .dialkit-preset-input, .dialkit-pad-field):hover,
@@ -3588,14 +3604,45 @@ svg.dialkit-glyph {
 }
 .dialkit-range-handle::after {
   content: '';
-  height: 8px;
-  align-self: end;
-  width: 1px;
-  opacity: .75;
+  width: 2px;
+  height: 20px;
+  border-radius: 999px;
   background: var(--dial-text-primary);
+  opacity: .3;
+  transition: opacity 150ms ease-out;
 }
-.dialkit-range-handle:focus-visible::after,
-.dialkit-range-handle:hover::after { width: 3px; border-radius: 2px 2px 0 0; opacity: 1; }
+.dialkit-range-row:has(> .dialkit-slider-fill[data-target]) { cursor: grab; }
+.dialkit-range-row[data-dragging]:has(> .dialkit-slider-fill[data-target]) { cursor: grabbing; }
+.dialkit-range-row .dialkit-slider-fill[data-target] {
+  background: color-mix(in srgb, var(--dial-text-primary) 20%, transparent);
+}
+.dialkit-range-row .dialkit-slider-fill[data-target] ~ .dialkit-range-handle::after { opacity: .8; }
+.dialkit-range-row .dialkit-range-handle[role][data-dodge]::after { opacity: .1; }
+/* A close pair fades together so both pills keep the same silhouette. */
+.dialkit-range-row[data-narrow]:has([data-dodge]) .dialkit-range-handle::after {
+  opacity: .3;
+}
+.dialkit-range-row .dialkit-range-handle[role][data-target]::after {
+  opacity: 1;
+}
+.dialkit-range-row .dialkit-range-handle[data-target][data-dodge]::after {
+  opacity: .6;
+}
+/* The focus ring circles the handle's pill, as on a slider. */
+.dialkit-range-row .dialkit-range-handle:focus-visible { outline: none; }
+.dialkit-range-row .dialkit-range-handle[role]:focus-visible::after {
+  opacity: 1;
+  outline: 1.5px solid var(--dial-focus-ring);
+  outline-offset: 2px;
+}
+/* As on a slider, the handles are faint at rest, as when they dodge text, and show
+   while the row is hovered, dragged or focused from the keyboard. */
+.dialkit-range-row:not(:hover, [data-dragging], :has(:focus-visible)) .dialkit-range-handle[role]::after {
+  opacity: .1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dialkit-range-handle::after { transition: none; }
+}
 .dialkit-vector-row { gap: 3px; }
 .dialkit-vector-cell { background: var(--dial-surface); flex-shrink: 1; }
 .dialkit-vector-cell .dialkit-value-input {
@@ -3944,9 +3991,11 @@ svg.dialkit-glyph {
   box-sizing: border-box;
   overflow-y: auto;
   overflow-x: hidden;
+  /* Room for a slider's rubber-band stretch (MAX_STRETCH in rubber-band.ts), which the scroller would clip. */
+  margin-inline: -8px;
   scrollbar-width: none;
   max-height: var(--body-room);
-  padding: 0 0 var(--body-inset, 11px) !important;
+  padding: 0 8px var(--body-inset, 11px) !important;
   gap: var(--folder-gap);
   overflow-anchor: none;
 }
@@ -4362,16 +4411,61 @@ svg.dialkit-glyph {
   opacity: 1;
   pointer-events: auto;
 }
+/* A small triangle on the row's bottom edge, pointing up at the default value.
+   Clicking it (a larger box around the triangle) moves the value back there. */
 .dialkit-tick {
   position: absolute;
   bottom: 0;
+  width: 16px;
+  height: 12px;
+  margin-left: -8px;
+  display: grid;
+  place-items: end center;
+  cursor: pointer;
+  z-index: 1;
   pointer-events: none;
-  width: 1px;
-  height: 5px;
-  background: var(--dial-text-section);
+  /* The row's bottom edge cuts the triangle off, so only its tip shows. */
+  overflow: hidden;
+  /* A button: no chrome of its own. */
+  appearance: none;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
 }
-.dialkit-tick[hidden] {
-  display: none;
+/* It rises out of the row's bottom edge and fades in while the value differs from its
+   default, and sinks back out when it returns. */
+.dialkit-tick::after {
+  content: '';
+  /* Taller than what shows: 3px of tip peeks out at rest, more on hover. */
+  width: 10.5px;
+  height: 6px;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  background: var(--dial-text-section);
+  opacity: 0;
+  transform: translateY(100%);
+  transition: background 120ms,
+    opacity var(--tick-duration, 120ms) var(--tick-easing, ease-out),
+    transform var(--tick-duration, 120ms) var(--tick-easing, ease-out);
+}
+.dialkit-tick[data-shown] { pointer-events: auto; }
+.dialkit-tick[data-shown]::after {
+  opacity: 1;
+  transform: translateY(3px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .dialkit-tick::after { transition: background 120ms; }
+}
+.dialkit-tick[data-shown]:hover::after,
+.dialkit-tick[data-shown]:focus-visible::after,
+.dialkit-tick[data-shown][data-aimed]::after {
+  /* Rises a pixel, revealing more of the triangle. */
+  transform: translateY(2px);
+  background: var(--dial-text-primary);
+}
+.dialkit-value-control:has(> .dialkit-range-row) {
+  position: relative;
 }
 .dialkit-lock-row {
   position: relative;
@@ -4796,6 +4890,53 @@ svg.dialkit-glyph {
 .dialkit-root .dialkit-folder-inner > div:has(> :is(.dialkit-spring-viz, .dialkit-easing-viz)) {
   border-radius: var(--dial-radius);
   overflow: clip;
+}
+
+/* A slider or range stretched past its end escapes the clips around it, so the stretch
+   shows beyond the row. The track sets its own corners meanwhile (rubber-band.ts), and
+   its group rounds its other rows. */
+/* A stretching track is scaled (rubber-band.ts); what sits on it keeps its shape. */
+[data-stretching] > :is(.dialkit-slider-label, .dialkit-slider-value, .dialkit-slider-input, .dialkit-slider-handle, .dialkit-range-handle, .dialkit-value-number),
+[data-stretching] .dialkit-slider-hashmark {
+  scale: var(--dial-unstretch, 1) 1;
+}
+.dialkit-panel-controls .dialkit-folder-inner > .dialkit-lock-row:has([data-stretching]) {
+  overflow: visible;
+}
+.dialkit-panel-controls .dialkit-folder-inner .dialkit-folder-inner:has(> .dialkit-lock-row [data-stretching]) {
+  overflow: visible;
+  > :first-child {
+    border-top-left-radius: var(--dial-radius);
+    border-top-right-radius: var(--dial-radius);
+  }
+  > :last-child {
+    border-bottom-left-radius: var(--dial-radius);
+    border-bottom-right-radius: var(--dial-radius);
+  }
+  > :is(:first-child, :last-child):not(:has([data-stretching])) {
+    overflow: clip;
+  }
+}
+/* The same in a transition editor, whose sliders sit in it directly. */
+.dialkit-panel-controls .dialkit-folder-inner:has(> .dialkit-transition-fields > .dialkit-slider-wrapper [data-stretching]),
+.dialkit-panel-controls .dialkit-folder-inner > .dialkit-transition-fields:has(> .dialkit-slider-wrapper [data-stretching]) {
+  overflow: visible;
+}
+.dialkit-panel-controls .dialkit-folder-inner > .dialkit-transition-fields:has(> .dialkit-slider-wrapper [data-stretching]) {
+  > :first-child {
+    border-top-left-radius: var(--dial-radius);
+    border-top-right-radius: var(--dial-radius);
+  }
+  > :last-child {
+    border-bottom-left-radius: var(--dial-radius);
+    border-bottom-right-radius: var(--dial-radius);
+  }
+  > .dialkit-slider-wrapper:has([data-stretching]) {
+    overflow: visible;
+  }
+  > :is(:first-child, :last-child):not(:has([data-stretching])) {
+    overflow: clip;
+  }
 }
 
 /* Keep the normal scroller clipped while the tangent crosses a folder header. */

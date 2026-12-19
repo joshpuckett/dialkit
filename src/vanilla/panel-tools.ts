@@ -1,8 +1,13 @@
 import { DialStore, type ControlMeta, type DialValue } from '../store/DialStore';
 import { sameDialValue } from '../store/values';
+import { bounds } from '../value-controls';
 import { ICON_RESET } from '../icons';
 import { element } from './dom';
 import { installLocks } from './locks';
+import { AIM_EVENT, glideNextChange, type Aim } from './glide';
+import { springEasing } from './animation';
+import { FILL_SPRING } from './slider';
+import { rangeHandle, sliderHandle, withRangeEnd } from './handle-geometry';
 import { dice, die, tool } from './panel-buttons';
 import { randomValue } from './randomize';
 
@@ -12,7 +17,8 @@ interface Row {
   children?: { items: Row[] };
 }
 type Group = { controls: ControlMeta[]; reset: HTMLButtonElement; dirty: number };
-type Field = { groups: Group[]; control: ControlMeta; dirty: boolean; tick?: HTMLElement; original?: DialValue };
+// A slider has one default-value tick, a range one per end.
+type Field = { groups: Group[]; control: ControlMeta; dirty: boolean; ticks?: HTMLButtonElement[]; original?: DialValue };
 
 // Bind to the renderer's keyed rows. Each leaf knows which group counters
 // to adjust, so dragging a slider never reads the rest of its folder.
@@ -72,17 +78,71 @@ export function mountPanelTools(id: string, body: HTMLElement) {
       for (const group of groups) group.controls.push(control);
       const field: Field = { groups, control, dirty: false };
       fields.set(control.path, field);
-      if (control.type === 'slider') {
-        const tick = element('i', 'dialkit-tick');
-        first.firstElementChild!.append(tick);
-        field.tick = tick;
-        cleanup.push(() => tick.remove());
+      if (control.type === 'slider' || control.type === 'range') {
+        const ticks = Array.from({ length: control.type === 'range' ? 2 : 1 }, (_, i) => {
+          // A button, so the keyboard reaches it too; inert until it shows.
+          const tick = element('button', 'dialkit-tick');
+          tick.type = 'button';
+          tick.inert = true;
+          tick.title = 'Back to default';
+          const end = control.type === 'range' ? (i ? ' end' : ' start') : '';
+          tick.setAttribute('aria-label', `Reset ${control.label}${end} to default`);
+          // It comes and goes with the slider fill's snappy spring.
+          const { duration, easing } = springEasing(FILL_SPRING);
+          tick.style.setProperty('--tick-duration', `${duration}ms`);
+          tick.style.setProperty('--tick-easing', easing);
+          // A press here is not the start of a drag on the row underneath.
+          tick.addEventListener('pointerdown', event => {
+            event.stopPropagation();
+            event.preventDefault();
+          });
+          tick.addEventListener('click', event => {
+            event.stopPropagation();
+            // The tick hides once restored, so focus moves to the value it restored.
+            if (document.activeElement === tick)
+              first.querySelectorAll<HTMLElement>('[role="slider"]')[i]?.focus({ preventScroll: true });
+            restore(control.path, i);
+          });
+          return tick;
+        });
+        first.firstElementChild!.append(...ticks);
+        field.ticks = ticks;
+        // Lit while the pointer is anywhere a click would land on the default, not only over
+        // the marker itself.
+        const onAim = (event: Event) => {
+          const target = (event as CustomEvent<Aim>).detail;
+          const original = DialStore.getDefaults(id)?.[control.path];
+          const defaults = typeof original === 'number' ? [original] : Array.isArray(original) ? original as number[] : [];
+          ticks.forEach((tick, i) => {
+            const aimed = !!target && target.end === i && defaults[i] !== undefined
+              && Math.abs(target.value - defaults[i]) <= 1e-9 * Math.max(1, Math.abs(defaults[i]));
+            if (tick.hasAttribute('data-aimed') !== aimed) tick.toggleAttribute('data-aimed', aimed);
+          });
+        };
+        first.addEventListener(AIM_EVENT, onAim);
+        cleanup.push(() => first.removeEventListener(AIM_EVENT, onAim));
+        cleanup.push(() => ticks.forEach(tick => tick.remove()));
       }
       if (control.type === 'seed') {
         const button = first.querySelector<HTMLElement>('.dialkit-seed-row button[aria-label^="Roll"]');
         if (button) cleanup.push(die(button));
       }
     }
+  }
+
+  /** Moves a slider, or one end of a range, back to its default. */
+  function restore(path: string, end: number) {
+    const value = DialStore.getPanel(id)?.values[path];
+    const original = DialStore.getDefaults(id)?.[path];
+    if (original === undefined || locks.protects(path)) return;
+    let next = original;
+    if (Array.isArray(value) && Array.isArray(original))
+      next = withRangeEnd(value as number[], end, (original as number[])[end]);
+    // Already there: no change will arrive for the control to spring to.
+    if (value !== undefined && sameDialValue(value, next)) return;
+    const row = fields.get(path)?.ticks?.[0]?.parentElement?.closest('.dialkit-lock-row');
+    if (row) glideNextChange(row);
+    DialStore.updateValues(id, { [path]: next });
   }
 
   function update(paths?: readonly string[]) {
@@ -94,14 +154,31 @@ export function mountPanelTools(id: string, body: HTMLElement) {
       if (!field) continue;
       const original = defaults[path];
       const changed = original !== undefined && !sameDialValue(values[path], original);
-      const { tick, control } = field;
-      if (tick) {
-        const hidden = !changed;
-        if (tick.hidden !== hidden) tick.hidden = hidden;
-        if (field.original !== original && typeof original === 'number') {
-          const min = control.min ?? 0;
-          const percent = 100 * (original - min) / ((control.max ?? 1) - min);
-          tick.style.left = `clamp(0px, ${percent}%, calc(100% - 1px))`;
+      const { ticks, control } = field;
+      if (ticks) {
+        // One default per tick: a slider's number, or each end of a range's pair.
+        const ends = typeof original === 'number' ? [original] : Array.isArray(original) ? original as number[] : [];
+        const current = values[path];
+        const now = typeof current === 'number' ? [current] : Array.isArray(current) ? current as number[] : [];
+        const { min, max } = control.type === 'range' && control.spec?.type === 'range' ? bounds(control.spec) : { min: control.min ?? 0, max: control.max ?? 1 };
+        ticks.forEach((tick, i) => {
+          // A range shows the tick only for the end that moved.
+          const shown = changed && !(ticks.length > 1 && now[i] === ends[i]);
+          if (tick.hasAttribute('data-shown') !== shown) {
+            tick.toggleAttribute('data-shown', shown);
+            tick.inert = !shown;
+          }
+        });
+        if (control.type === 'range' && ends.length === 2 && now.length === 2) {
+          ticks.forEach((tick, i) => {
+            tick.style.left = `clamp(3.5px, ${rangeHandle(withRangeEnd(now, i, ends[i]), i, min, max).css}, calc(100% - 3.5px))`;
+          });
+        }
+        else if (field.original !== original && ends.length === ticks.length) {
+          ticks.forEach((tick, i) => {
+            // Under where the handle (and step dot) stands at that value.
+            tick.style.left = `clamp(3.5px, ${sliderHandle(100 * (ends[i] - min) / (max - min)).css}, calc(100% - 3.5px))`;
+          });
           field.original = original;
         }
       }

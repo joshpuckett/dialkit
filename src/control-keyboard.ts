@@ -2,6 +2,12 @@ import { cleanNumber } from './numeric';
 
 export type KeyEvent = Pick<KeyboardEvent, 'key' | 'shiftKey' | 'altKey' | 'metaKey' | 'ctrlKey' | 'target' | 'currentTarget' | 'preventDefault' | 'stopPropagation'>;
 
+/** Which way a slider key moves the value: 1 toward max, -1 toward min, 0 for other keys. */
+export function sliderKeyDirection(key: string): 1 | -1 | 0 {
+  return ['ArrowRight', 'ArrowUp', 'PageUp', 'End'].includes(key) ? 1
+    : ['ArrowLeft', 'ArrowDown', 'PageDown', 'Home'].includes(key) ? -1 : 0;
+}
+
 /** The grid starts at min unless the control supplies a different snapping origin. */
 export function sliderKeyValue(key: string, value: number, min: number, max: number, step: number, shift = false, origin = min): number | undefined {
   if (key === 'Home') return min;
