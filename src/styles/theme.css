@@ -3821,9 +3821,6 @@ svg.dialkit-glyph {
   --dial-radius: 8px;
   --surface: var(--dial-glass-bg);
   --join: 6px;
-  /* Joined rows: the space between them and the corners where they meet. */
-  --seam-gap: 1px;
-  --seam-radius: 3px;
   --edge: 15px;
   --group-gap: 8px;
   --folder-gap: 5px;
@@ -4011,13 +4008,21 @@ svg.dialkit-glyph {
     overflow: clip;
   }
   > :is(.dialkit-lock-row, .dialkit-button):has(+ :is(.dialkit-lock-row, .dialkit-button)) {
-    border-bottom-left-radius: var(--seam-radius);
-    border-bottom-right-radius: var(--seam-radius);
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
   }
   > :is(.dialkit-lock-row, .dialkit-button) + :is(.dialkit-lock-row, .dialkit-button) {
-    border-top-left-radius: var(--seam-radius);
-    border-top-right-radius: var(--seam-radius);
-    margin-top: calc(var(--seam-gap) - var(--folder-gap));
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+    margin-top: calc(-1 * var(--folder-gap));
+  }
+  > :is(.dialkit-lock-row, .dialkit-button) + :is(.dialkit-lock-row, .dialkit-button)::after {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: 1px;
+    background: var(--row-line);
+    pointer-events: none;
   }
 }
 .dialkit-panel-controls .dialkit-folder-inner :is(button, input, textarea, [tabindex]) {
@@ -4062,31 +4067,6 @@ svg.dialkit-glyph {
     background: var(--row-line);
     z-index: 1;
     pointer-events: none;
-  }
-}
-/* Rows in a folder's group: the same gap and seam corners as the panel's own rows. */
-.dialkit-panel-controls .dialkit-folder-inner .dialkit-folder-inner {
-  gap: var(--seam-gap);
-  > :is(.dialkit-lock-row, .dialkit-button) {
-    border-radius: var(--seam-radius);
-    overflow: clip;
-  }
-  > * + *:not(.dialkit-folder)::after {
-    display: none;
-  }
-}
-/* A transition editor's preview, type switch and sliders: the same gap and seam corners. */
-.dialkit-panel-controls .dialkit-folder-inner > .dialkit-transition-fields {
-  gap: var(--seam-gap) !important;
-  > * {
-    border-radius: var(--seam-radius);
-  }
-  /* The easing preview's tangent handles may reach past it, so it is not clipped. */
-  > :not(.dialkit-easing-viz) {
-    overflow: clip;
-  }
-  > * + *::after {
-    display: none;
   }
 }
 :is(.dialkit-panel-controls, .dialkit-timeline-popover)
@@ -4945,6 +4925,9 @@ svg.dialkit-glyph {
   }
   > .dialkit-slider-wrapper:has([data-stretching]) {
     overflow: visible;
+  }
+  > :is(:first-child, :last-child):not(:has([data-stretching])) {
+    overflow: clip;
   }
 }
 
