@@ -6,8 +6,8 @@ import { TimelineStore } from '../store/TimelineStore';
 import type { DialValue } from '../store/types';
 import { ICON_LINK, ICON_PLUS } from '../icons';
 import { element, icon, observeSize, svg, type Mounted } from './dom';
-import { FILL_SPRING, MIN_STEP_SPACING, SNAP_PULL, isDiscrete, mountSlider } from './slider';
-import { rangeBand, rangeHandle, rangeHit, sliderHandle } from './handle-geometry';
+import { FILL_SPRING, DOT_TEXT_CLEARANCE, MIN_STEP_SPACING, SNAP_PULL, isDiscrete, mountSlider } from './slider';
+import { rangeBand, rangeHandle, rangeHit, sliderHandle, type HandlePlace } from './handle-geometry';
 import { createAim, onGlide } from './glide';
 import { createSpringValue } from './animation';
 import { createRubberBand } from './rubber-band';
@@ -215,12 +215,14 @@ function numeric(row: HTMLElement, label: string, spec: Exclude<ControlSpec, { t
     // As on a slider: a dot at each stop inside the range while the stops sit at least
     // MIN_STEP_SPACING apart, each where a slider's handle stands at it. The ends hide theirs.
     const count = Math.round((max - min) / step * 1e9) / 1e9;
-    let dots: { mark: HTMLElement; at: number; covered: boolean }[] = [];
+    let dots: { mark: HTMLElement; at: number; place: HandlePlace; covered: boolean }[] = [];
     let dotsShown = false;
+    let dodge: ReturnType<typeof createHandleDodge> | null = null;
     const coverDots = () => {
       const pair = value as VectorValue;
       for (const dot of dots) {
-        const covered = Math.abs(dot.at - pair[0]) < step / 2 || Math.abs(dot.at - pair[1]) < step / 2;
+        const covered = Math.abs(dot.at - pair[0]) < step / 2 || Math.abs(dot.at - pair[1]) < step / 2
+          || !!dodge?.nearText(dot.place, DOT_TEXT_CLEARANCE);
         if (covered !== dot.covered) dot.mark.toggleAttribute('data-covered', dot.covered = covered);
       }
     };
@@ -232,8 +234,9 @@ function numeric(row: HTMLElement, label: string, spec: Exclude<ControlSpec, { t
       for (let i = 1; show && i < count; i++) {
         const mark = element('div', 'dialkit-slider-hashmark');
         // Where a slider's handle, and this range's end, stands at the stop.
-        mark.style.left = sliderHandle(i / count * 100).css;
-        dots.push({ mark, at: min + i * step, covered: false });
+        const place = sliderHandle(i / count * 100);
+        mark.style.left = place.css;
+        dots.push({ mark, at: min + i * step, place, covered: false });
       }
       hashes.replaceChildren(...dots.map(dot => dot.mark));
       coverDots();
@@ -386,12 +389,12 @@ function numeric(row: HTMLElement, label: string, spec: Exclude<ControlSpec, { t
         }
       };
     }, undefined, (cancelled, last) => {
-      // Released between stops: settle onto the committed ones. A cancel restores the
-      // value just after this, and the springs follow it there too.
+      // Released or cancelled between stops: settle onto the committed ones. A cancel that
+      // moved the value restores it just after this, and the springs follow it there too.
       if (leaning) {
         leaning = false;
         glide();
-        if (!cancelled) follow();
+        follow();
       }
       if (cancelled) stretch.reset();
       else stretch.release();
@@ -406,7 +409,10 @@ function numeric(row: HTMLElement, label: string, spec: Exclude<ControlSpec, { t
     });
     // As on a slider, a handle fades out of the way over the label, the lock icon or the value.
     const name = row.querySelector('.dialkit-value-label')?.firstChild;
-    const dodge = createHandleDodge(row, name ? [name as Text, out] : [out], RANGE_HANDLE_CLEARANCE, () => paintDodge());
+    dodge = createHandleDodge(row, name ? [name as Text, out] : [out], RANGE_HANDLE_CLEARANCE, () => {
+      paintDodge();
+      coverDots();
+    });
     let rowWidth = 0;
     const paintDodge = () => {
       const pair = value as VectorValue;
@@ -415,7 +421,7 @@ function numeric(row: HTMLElement, label: string, spec: Exclude<ControlSpec, { t
       handles.forEach((handle, index) => {
         // Parked at either end it fades too, like the slider's handle.
         const atEnd = index ? pair[1] >= max : pair[0] <= min;
-        const dodged = atEnd || dodge.covers(index ? right : left);
+        const dodged = atEnd || dodge!.covers(index ? right : left);
         if (handle.hasAttribute('data-dodge') !== dodged) handle.toggleAttribute('data-dodge', dodged);
       });
     };
@@ -427,7 +433,7 @@ function numeric(row: HTMLElement, label: string, spec: Exclude<ControlSpec, { t
         drawDots(width);
         paintDodge();
       }),
-      () => dodge.stop(),
+      () => dodge?.stop(),
     );
   } else if (spec.type === 'vector') {
     let linked = spec.linked ?? false;

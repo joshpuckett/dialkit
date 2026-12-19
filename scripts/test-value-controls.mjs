@@ -145,3 +145,18 @@ test('restoring one range end moves the other only when they would cross', () =>
   assert.deepEqual(withRangeEnd([20, 80], 0, 90), [90, 90]);
   assert.deepEqual(withRangeEnd([20, 80], 1, 10), [10, 10]);
 });
+
+test('a range end stands where a slider handle stands for the same value, even near the ends', () => {
+  const near = (a, b) => Math.abs(a - b) < 1e-9;
+  for (const v of [0, 2, 5, 20, 50, 80, 95, 98, 100]) {
+    const slider = sliderHandle(v).px(270);
+    // The other end far away, so the pills don't part.
+    if (v >= 50) assert.ok(near(rangeHandle([0, v], 1, 0, 100).px(270), slider), `end at ${v}`);
+    if (v <= 50) assert.ok(near(rangeHandle([v, 100], 0, 0, 100).px(270), slider), `start at ${v}`);
+  }
+  // A collapsed pair straddles the slider's handle, even at min.
+  for (const v of [0, 50, 100]) {
+    const [a, b] = [0, 1].map(i => rangeHandle([v, v], i, 0, 100).px(270));
+    assert.ok(near((a + b) / 2, sliderHandle(v).px(270)) && near(b - a, 4), `collapsed at ${v}`);
+  }
+});

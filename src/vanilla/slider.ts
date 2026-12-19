@@ -9,7 +9,7 @@ import { createShortcutPill } from './shortcuts';
 import { springFromRest } from './springs';
 import { createRubberBand, DEAD_ZONE } from './rubber-band';
 import { createAim, onGlide } from './glide';
-import { sliderFillEdge, sliderHandle } from './handle-geometry';
+import { sliderFillEdge, sliderHandle, type HandlePlace } from './handle-geometry';
 import { createHandleDodge } from './handle-dodge';
 
 export interface SliderProps {
@@ -30,6 +30,8 @@ const CLICK_THRESHOLD = 3;
 const SLIDER_HANDLE_CLEARANCE = 4;
 // The closest (px) that neighbouring steps may sit on the track and still get a dot each.
 export const MIN_STEP_SPACING = 40;
+// A step dot hides when it comes this close (px) to the label's or the value's text.
+export const DOT_TEXT_CLEARANCE = 14;
 const VALUE_EDIT_DELAY = 800;
 
 // The fill's one spring, for drags, clicks and keys: overdamped and snappy, so it
@@ -118,17 +120,19 @@ export function mountSlider(host: HTMLElement, initial: SliderProps): Mounted<Sl
     if (handleReady)
       syncHandle();
   };
-  // The dot for the current value is hidden: the handle stands there instead.
-  let dots: { mark: HTMLElement; stop: number; covered: boolean }[] = [];
+  // The dot for the current value is hidden: the handle stands there instead. So are
+  // dots too close to the label's or the value's text.
+  let dots: { mark: HTMLElement; stop: number; place: HandlePlace; covered: boolean }[] = [];
   const coverDots = () => {
     const current = Math.round((value - min) / step);
     for (const dot of dots) {
-      const covered = dot.stop === current;
+      const covered = dot.stop === current || !!dodge?.nearText(dot.place, DOT_TEXT_CLEARANCE);
       if (covered !== dot.covered)
         dot.mark.toggleAttribute('data-covered', dot.covered = covered);
     }
   };
   let handleReady = false;
+  let dodge: ReturnType<typeof createHandleDodge> | null = null;
   const fillPercent = createSpringValue(0, paintFill, FILL_SPRING, 0.02);
   paintFill(0);
   const syncFill = () => {
@@ -177,13 +181,16 @@ export function mountSlider(host: HTMLElement, initial: SliderProps): Mounted<Sl
   handle.style.opacity = '0';
   paintHandle();
   // The handle fades out of the way over the label's text, the value's text or the lock icon.
-  const dodge = createHandleDodge(wrapper, [labelNode, valueNode], SLIDER_HANDLE_CLEARANCE, () => syncHandle());
+  dodge = createHandleDodge(wrapper, [labelNode, valueNode], SLIDER_HANDLE_CLEARANCE, () => {
+    syncHandle();
+    coverDots();
+  });
   const dodges = () => {
     // Parked at either end the handle sits against the row's edge, beside the label or
     // the value: fade it there on both ends alike, however wide the text is.
     if (paintedPercent <= 0.01 || paintedPercent >= 99.99)
       return true;
-    return dodge.covers(sliderHandle(paintedPercent));
+    return dodge!.covers(sliderHandle(paintedPercent));
   };
   const syncHandle = () => {
     const active = hovered || interacting || keyboardFocus;
@@ -238,8 +245,9 @@ export function mountSlider(host: HTMLElement, initial: SliderProps): Mounted<Sl
       const mark = element('div', 'dialkit-slider-hashmark');
       // Where the handle's centre lands at this stop.
       const at = i / count * 100;
-      mark.style.left = sliderHandle(at).css;
-      dots.push({ mark, stop: i, covered: false });
+      const place = sliderHandle(at);
+      mark.style.left = place.css;
+      dots.push({ mark, stop: i, place, covered: false });
     }
     hashes.replaceChildren(...dots.map(dot => dot.mark));
     coverDots();
@@ -449,7 +457,7 @@ export function mountSlider(host: HTMLElement, initial: SliderProps): Mounted<Sl
 
   const stopSizes = [
     observeSize(wrapper, width => { trackWidth = width; wrapperRect = null; drawHashmarks(); }),
-    () => dodge.stop(),
+    () => dodge?.stop(),
   ];
   apply(initial, true);
   return {

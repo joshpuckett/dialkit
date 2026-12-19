@@ -47,10 +47,11 @@ const PAIR_GAP = 4;
 function rangeParts(pair: readonly number[], min: number, max: number) {
   const at = pair.map(v => (v - min) / (max - min) * 100);
   const offset = at.map(p => knobShift(p) - KNOB_INSET);
-  // A slider handle's centre for each end, unclamped, and the gap between them.
-  const centre = at.map((p, i) => `(${p}% + ${offset[i]}px)`);
+  // A slider handle's centre for each end, held as far from the start as a slider's, and
+  // the gap between them.
+  const centre = at.map((p, i) => `max(${MIN_CENTRE}px, ${p}% + ${offset[i]}px)`);
   const gap = `(${centre[1]} - ${centre[0]})`;
-  const centrePx = (i: number, width: number) => width * at[i] / 100 + offset[i];
+  const centrePx = (i: number, width: number) => Math.max(MIN_CENTRE, width * at[i] / 100 + offset[i]);
   const gapPx = (width: number) => centrePx(1, width) - centrePx(0, width);
   return { centre, gap, centrePx, gapPx };
 }

@@ -4,6 +4,8 @@ import type { HandlePlace } from './handle-geometry';
 export interface HandleDodge {
   /** Whether a handle at `place` sits under the text or the shown lock icon, and so should fade. */
   covers(place: HandlePlace): boolean;
+  /** Whether `place` comes within `clearance` px of the text (not the lock icon). */
+  nearText(place: HandlePlace, clearance: number): boolean;
   stop(): void;
 }
 
@@ -32,6 +34,9 @@ export function createHandleDodge(host: HTMLElement, texts: readonly (Text | Ele
 
   // The lock icon is a child of the row the track sits in (or of a subrow inside it).
   let pin: Element | null = null;
+  // Where the hover listeners went: the pin's row may outlive the pin, which the lock
+  // tools rebuild on a config update.
+  let pinHost: Element | null = null;
   const findPin = () => {
     for (let el = host.parentElement; el; el = el.parentElement) {
       const found = el.querySelector(':scope > .dialkit-pin');
@@ -65,17 +70,30 @@ export function createHandleDodge(host: HTMLElement, texts: readonly (Text | Ele
     });
   };
   // The icon only counts while it shows: on hover or focus, or while locked.
-  const pinShown = () => !!pin && (pin.parentElement!.matches(':hover, :focus-within') || pin.getAttribute('aria-pressed') === 'true');
+  const pinShown = () => !!pin && !!pinHost && (pinHost.matches(':hover, :focus-within') || pin.getAttribute('aria-pressed') === 'true');
+  const unwatchPin = () => {
+    pinHost?.removeEventListener('pointerenter', moved);
+    pinHost?.removeEventListener('pointerleave', moved);
+    pin = pinHost = null;
+  };
   const watchPin = () => {
+    unwatchPin();
     pin = findPin();
-    pin?.parentElement!.addEventListener('pointerenter', moved);
-    pin?.parentElement!.addEventListener('pointerleave', moved);
+    pinHost = pin?.parentElement ?? null;
+    pinHost?.addEventListener('pointerenter', moved);
+    pinHost?.addEventListener('pointerleave', moved);
+  };
+  // Zones measured for the current lock icon: a replaced one is found again and measured afresh.
+  const currentZones = () => {
+    if (pin && !pin.isConnected)
+      zones = null;
+    return zones ??= measure();
   };
 
   const measure = () => {
     // Searched again only on a re-measure, after a resize or text change: the icon may be
     // mounted after the track.
-    if (!pin)
+    if (!pin?.isConnected)
       watchPin();
     const origin = host.getBoundingClientRect().left;
     const zone = (rect: DOMRect | undefined): Zone | null => rect && rect.width > 0 ? [rect.left - origin, rect.right - origin] : null;
@@ -96,28 +114,41 @@ export function createHandleDodge(host: HTMLElement, texts: readonly (Text | Ele
     }),
   ];
 
+  // The current zones, or null while the host has no size.
+  const current = () => {
+    if (!width || !host.isConnected)
+      return null;
+    // A different number of characters moves the text without resizing its box.
+    texts.forEach((node, i) => {
+      const length = node.textContent?.length ?? 0;
+      if (length !== lengths[i]) {
+        lengths[i] = length;
+        movedLater();
+      }
+    });
+    return zones ??= measure();
+  };
+  const near = (zone: Zone | null, x: number, pad: number) => !!zone && x > zone[0] - pad && x < zone[1] + pad;
+
   return {
     covers(place) {
-      if (!width || !host.isConnected)
+      const now = current();
+      if (!now)
         return false;
-      // A different number of characters moves the text without resizing its box.
-      texts.forEach((node, i) => {
-        const length = node.textContent?.length ?? 0;
-        if (length !== lengths[i]) {
-          lengths[i] = length;
-          movedLater();
-        }
-      });
-      zones ??= measure();
       const x = place.px(width);
-      const near = (zone: Zone | null) => !!zone && x > zone[0] - clearance && x < zone[1] + clearance;
-      return zones.text.some(near) || (pinShown() && near(zones.pin));
+      return now.text.some(zone => near(zone, x, clearance)) || (pinShown() && near(now.pin, x, clearance));
+    },
+    nearText(place, pad) {
+      const now = current();
+      if (!now)
+        return false;
+      const x = place.px(width);
+      return now.text.some(zone => near(zone, x, pad));
     },
     stop() {
       cancelLater();
       stops.forEach(stop => stop());
-      pin?.parentElement?.removeEventListener('pointerenter', moved);
-      pin?.parentElement?.removeEventListener('pointerleave', moved);
+      unwatchPin();
     },
   };
 }
