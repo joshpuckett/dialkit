@@ -3923,6 +3923,9 @@ svg.dialkit-glyph {
   font-weight: 550;
   transform: none;
 }
+.dialkit-panel-controls .dialkit-folder-title-root {
+  transform: translateY(-1px);
+}
 :is(.dialkit-panel-controls, .dialkit-timeline-popover) .dialkit-folder-icon {
   order: 2;
   flex: none;
@@ -4330,9 +4333,6 @@ svg.dialkit-glyph {
   pointer-events: none;
   transition: opacity 130ms;
 }
-.dialkit-panel-controls > .dialkit-folder-header > .dialkit-tools {
-  top: 8px;
-}
 .dialkit-tool {
   padding: 0;
   display: grid;
@@ -4345,9 +4345,14 @@ svg.dialkit-glyph {
   border-radius: 5px;
   cursor: pointer;
 }
-.dialkit-tool:enabled:hover {
+.dialkit-panel-header > .dialkit-tools > .dialkit-tool svg {
+  transform: translateY(0.5px);
+  stroke-width: 1.25;
+}
+.dialkit-tool:enabled:hover,
+.dialkit-speed:hover,
+.dialkit-panel:not([data-mode="inline"]) .dialkit-panel-inner:not([data-bubble]) .dialkit-panel-icon:hover {
   background: var(--dial-surface-active);
-  color: var(--dial-text-root);
 }
 .dialkit-tool:disabled {
   opacity: 0.28;
@@ -4475,11 +4480,12 @@ svg.dialkit-glyph {
   overflow: visible;
 }
 .dialkit-speed {
+  border-radius: 5px;
   position: relative;
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -4489,9 +4495,6 @@ svg.dialkit-glyph {
 .dialkit-speed svg {
   width: 16px;
   height: 16px;
-}
-.dialkit-speed:hover svg {
-  color: var(--dial-text-root);
 }
 .dialkit-speed path:last-child {
   fill: currentColor;
@@ -4542,8 +4545,7 @@ svg.dialkit-glyph {
 }
 .dialkit-panel-actions > .dialkit-speed {
   position: absolute;
-  top: 7px;
-  right: 78px;
+  right: 79px;
 }
 .dialkit-panel .dialkit-timeline-toolbar-toggle {
   width: 26px;
@@ -4676,12 +4678,22 @@ svg.dialkit-glyph {
   padding: 0;
   margin: 0;
 }
-.dialkit-panel
-  .dialkit-panel-inner:not([data-bubble])
-  > .dialkit-panel-controls.dialkit-folder-root
-  > .dialkit-panel-header
-  .dialkit-panel-icon {
-  right: 0 !important;
+/* Center the header controls on the same row. */
+.dialkit-panel-inner:not([data-bubble]) .dialkit-panel-header :is(
+  .dialkit-panel-actions > .dialkit-speed,
+  .dialkit-panel-header > .dialkit-tools,
+  .dialkit-panel-icon
+) {
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  top: calc((var(--title-height) - 24px) / 2) !important;
+  margin: 0;
+}
+.dialkit-panel-inner:not([data-bubble]) .dialkit-panel-header .dialkit-panel-icon {
+  right: -4px !important;
+  border-radius: 5px;
+  padding: 4px;
 }
 .dialkit-panel .dialkit-panel-controls > .dialkit-panel-header > .dialkit-panel-actions {
   padding-inline: 0;
