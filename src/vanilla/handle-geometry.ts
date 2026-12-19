@@ -39,16 +39,42 @@ export function sliderHandle(percent: number): HandlePlace {
 // Let the pills straddle a collapsed value, keeping both clear of the track edges.
 const PAIR_GAP = 4;
 
-export function rangeHandle(pair: readonly number[], index: number, min: number, max: number): HandlePlace {
-  const at = (pair[index] - min) / (max - min) * 100;
-  const span = (pair[1] - pair[0]) / (max - min) * 100;
-  const low = 3 + index * PAIR_GAP, high = 3 + (1 - index) * PAIR_GAP;
-  const inset = `min(${KNOB_INSET}px, ${span / 4}% - ${PAIR_GAP / 2}px)`;
+/**
+ * A range's handles stand where a slider's handle would for the same values, and its band
+ * runs KNOB_INSET past each, as a slider's fill runs past its handle. As the ends close in,
+ * the band's overhang shrinks to nothing and the pills part to straddle the value.
+ */
+function rangeParts(pair: readonly number[], min: number, max: number) {
+  const at = pair.map(v => (v - min) / (max - min) * 100);
+  const offset = at.map(p => knobShift(p) - KNOB_INSET);
+  // A slider handle's centre for each end, unclamped, and the gap between them.
+  const centre = at.map((p, i) => `(${p}% + ${offset[i]}px)`);
+  const gap = `(${centre[1]} - ${centre[0]})`;
+  const centrePx = (i: number, width: number) => width * at[i] / 100 + offset[i];
+  const gapPx = (width: number) => centrePx(1, width) - centrePx(0, width);
+  return { centre, gap, centrePx, gapPx };
+}
+
+/** A range's band: its left edge and width as CSS lengths. */
+export function rangeBand(pair: readonly number[], min: number, max: number): { left: string; width: string } {
+  const { centre, gap } = rangeParts(pair, min, max);
+  const overhang = `min(${KNOB_INSET}px, max(0px, ${gap} / 4))`;
   return {
-    css: `clamp(${low}px, ${at}% ${index ? '-' : '+'} ${inset}, 100% - ${high}px)`,
+    left: `max(0px, ${centre[0]} - ${overhang})`,
+    width: `max(0px, min(100%, ${centre[1]} + ${overhang}) - max(0px, ${centre[0]} - ${overhang}))`,
+  };
+}
+
+export function rangeHandle(pair: readonly number[], index: number, min: number, max: number): HandlePlace {
+  const { centre, gap, centrePx, gapPx } = rangeParts(pair, min, max);
+  const low = 3 + index * PAIR_GAP, high = 3 + (1 - index) * PAIR_GAP;
+  // Closer than PAIR_GAP, the two pills part about their middle.
+  const part = `min(0px, ${gap} / 2 - ${PAIR_GAP / 2}px)`;
+  return {
+    css: `clamp(${low}px, ${centre[index]} ${index ? '-' : '+'} ${part}, 100% - ${high}px)`,
     px(width) {
-      const shift = Math.min(KNOB_INSET, width * span / 400 - PAIR_GAP / 2);
-      return Math.max(low, Math.min(width - high, width * at / 100 + (index ? -shift : shift)));
+      const shift = Math.min(0, gapPx(width) / 2 - PAIR_GAP / 2);
+      return Math.max(low, Math.min(width - high, centrePx(index, width) + (index ? -shift : shift)));
     },
   };
 }

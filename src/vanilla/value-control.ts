@@ -6,10 +6,10 @@ import { TimelineStore } from '../store/TimelineStore';
 import type { DialValue } from '../store/types';
 import { ICON_LINK, ICON_PLUS } from '../icons';
 import { element, icon, observeSize, svg, type Mounted } from './dom';
-import { FILL_SPRING, mountSlider } from './slider';
-import { rangeHandle, rangeHit } from './handle-geometry';
+import { FILL_SPRING, MIN_STEP_SPACING, SNAP_PULL, isDiscrete, mountSlider } from './slider';
+import { rangeBand, rangeHandle, rangeHit, sliderHandle } from './handle-geometry';
 import { createAim, onGlide } from './glide';
-import { prefersReducedMotion, springEasing } from './animation';
+import { createSpringValue } from './animation';
 import { createRubberBand } from './rubber-band';
 import { createHandleDodge } from './handle-dodge';
 import { createPlayPauseMorph } from './timeline/motion';
@@ -210,7 +210,34 @@ function numeric(row: HTMLElement, label: string, spec: Exclude<ControlSpec, { t
     const band = element('span', 'dialkit-slider-fill');
     const out = element('span', 'dialkit-value-number');
     const digits = numberText(out, spec.unit);
-    row.append(band, out);
+    const hashes = element('div', 'dialkit-slider-hashmarks');
+    row.append(hashes, band, out);
+    // As on a slider: a dot at each stop inside the range while the stops sit at least
+    // MIN_STEP_SPACING apart, each where a slider's handle stands at it. The ends hide theirs.
+    const count = Math.round((max - min) / step * 1e9) / 1e9;
+    let dots: { mark: HTMLElement; at: number; covered: boolean }[] = [];
+    let dotsShown = false;
+    const coverDots = () => {
+      const pair = value as VectorValue;
+      for (const dot of dots) {
+        const covered = Math.abs(dot.at - pair[0]) < step / 2 || Math.abs(dot.at - pair[1]) < step / 2;
+        if (covered !== dot.covered) dot.mark.toggleAttribute('data-covered', dot.covered = covered);
+      }
+    };
+    const drawDots = (width: number) => {
+      const show = width > 0 && count >= 2 && width / count >= MIN_STEP_SPACING;
+      if (show === dotsShown) return;
+      dotsShown = show;
+      dots = [];
+      for (let i = 1; show && i < count; i++) {
+        const mark = element('div', 'dialkit-slider-hashmark');
+        // Where a slider's handle, and this range's end, stands at the stop.
+        mark.style.left = sliderHandle(i / count * 100).css;
+        dots.push({ mark, at: min + i * step, covered: false });
+      }
+      hashes.replaceChildren(...dots.map(dot => dot.mark));
+      coverDots();
+    };
     const updateEnd = (pair: VectorValue, index: number, v: number) =>
       change(index ? [pair[0], Math.max(pair[0], v)] : [Math.min(pair[1], v), pair[1]]);
     const handles = ['start', 'end'].map((side, index) => {
@@ -227,31 +254,61 @@ function numeric(row: HTMLElement, label: string, spec: Exclude<ControlSpec, { t
         const direction = sliderKeyDirection(e.key);
         if (next === pair[index] && (index ? direction > 0 && next >= max : direction < 0 && next <= min))
           stretch.bump(direction as 1 | -1);
+        // A key springs the end to its new value, as on a slider.
+        glide();
         updateEnd(pair, index, next);
       };
       paints.push(() => {
         const pair = value as VectorValue;
-        handle.style.left = rangeHandle(pair, index, min, max).css;
         setSlider(handle, label + ' ' + side, pair[index], index ? pair[0] : min, index ? max : pair[1], format(pair[index], axis, spec.unit));
       });
       return handle;
     });
     const stretch = createRubberBand(row);
     stops.push(() => stretch.stop());
-    // Springing to the next value (a tap on the track, a restored default): the band and
-    // handles ease there for one move, with the slider fill's spring.
+    // The band and handles are drawn where two springs stand, one per end, which follow
+    // the value at once unless asked to spring there: after a tap on the track, a restored
+    // default, or between stops while dragging a stepped range (as on a slider).
+    const discrete = isDiscrete(min, max, step);
+    const shown: [number, number] = [min, min];
+    const draw = () => {
+      const place = rangeBand(shown, min, max);
+      band.style.left = place.left;
+      band.style.width = place.width;
+      handles.forEach((handle, index) => { handle.style.left = rangeHandle(shown, index, min, max).css; });
+    };
+    const ends = [0, 1].map(index => createSpringValue(min, v => {
+      shown[index] = v;
+      draw();
+    }, FILL_SPRING, (max - min) * 1e-4));
+    stops.push(() => ends.forEach(end => end.stop()));
+    // While a stepped drag leads the springs, a new value does not move them.
+    let leaning = false;
+    let glideNext = false;
     let glideTimer: ReturnType<typeof setTimeout> | undefined;
-    const moving = [band, ...handles];
     const settle = () => {
       clearTimeout(glideTimer);
-      moving.forEach(el => { el.style.transition = ''; });
+      glideNext = false;
     };
     const glide = () => {
-      if (prefersReducedMotion()) return;
-      const { duration, easing } = springEasing(FILL_SPRING);
-      for (const el of moving) el.style.transition = `left ${duration}ms ${easing}, width ${duration}ms ${easing}`;
+      glideNext = true;
+      // The request is for the value about to arrive; if none does, it lapses.
       clearTimeout(glideTimer);
-      glideTimer = setTimeout(settle, duration + 100);
+      glideTimer = setTimeout(settle, 500);
+    };
+    const follow = () => {
+      if (leaning) return;
+      const pair = value as VectorValue;
+      ends.forEach((end, index) => {
+        if (end.target() === pair[index] && (end.isAnimating() || end.get() === pair[index])) return;
+        if (glideNext) end.set(pair[index]);
+        else end.jump(pair[index]);
+      });
+    };
+    /** Draws a stepped drag: each end sits near its stop, leaning toward where the pointer would put it. */
+    const lean = (raw: readonly number[]) => {
+      const pair = value as VectorValue;
+      ends.forEach((end, index) => end.set(pair[index] + (raw[index] - pair[index]) * SNAP_PULL));
     };
     stops.push(onGlide(row, glide), settle);
     let target: HTMLElement | null = null;
@@ -299,17 +356,22 @@ function numeric(row: HTMLElement, label: string, spec: Exclude<ControlSpec, { t
       stretch.press(rect, 0);
       const overshoot = (low: number, high: number) =>
         stretch.overshoot(low < min ? (low - min) / scale : high > max ? (high - max) / scale : 0);
+      leaning = discrete;
       if (!edge && inside) return (_, dx) => {
         overshoot(a + dx * scale, b + dx * scale);
+        const raw = Math.max(min - a, Math.min(max - b, dx * scale));
         const delta = Math.max(min - a, Math.min(max - b, Math.round(dx * scale / step) * step));
         change([a + delta, b + delta]);
+        if (leaning) lean([a + raw, b + raw]);
       };
       handles[index].focus({ preventScroll: true });
       const start = edge ? pair[index] : at;
       // A tap on the track springs the nearer end there, as on a slider; a drag then follows at once.
       if (!edge) {
         glide();
+        leaning = false;
         updateEnd(pair, index, at);
+        leaning = discrete;
       }
       return (_, dx) => {
         if (Math.abs(dx) >= 3) settle();
@@ -317,8 +379,20 @@ function numeric(row: HTMLElement, label: string, spec: Exclude<ControlSpec, { t
         // Each end only pulls past its own bound; past the other end it just stops there.
         overshoot(index ? min : end, index ? end : max);
         updateEnd(pair, index, end);
+        if (leaning) {
+          const now = value as VectorValue;
+          const raw = index ? Math.max(now[0], Math.min(max, end)) : Math.max(min, Math.min(now[1], end));
+          lean(index ? [now[0], raw] : [raw, now[1]]);
+        }
       };
     }, undefined, (cancelled, last) => {
+      // Released between stops: settle onto the committed ones. A cancel restores the
+      // value just after this, and the springs follow it there too.
+      if (leaning) {
+        leaning = false;
+        glide();
+        if (!cancelled) follow();
+      }
       if (cancelled) stretch.reset();
       else stretch.release();
       if (!cancelled && last?.pointerType === 'mouse' && row.matches(':hover')) onAim(last);
@@ -326,8 +400,8 @@ function numeric(row: HTMLElement, label: string, spec: Exclude<ControlSpec, { t
     });
     paints.push(() => {
       const [a, b] = value as VectorValue;
-      band.style.left = (a - min) / (max - min) * 100 + '%';
-      band.style.width = (b - a) / (max - min) * 100 + '%';
+      follow();
+      coverDots();
       digits.data = format(a, axis) + '–' + format(b, axis);
     });
     // As on a slider, a handle fades out of the way over the label, the lock icon or the value.
@@ -350,6 +424,7 @@ function numeric(row: HTMLElement, label: string, spec: Exclude<ControlSpec, { t
       observeSize(row, width => {
         rowWidth = width;
         hoverRect = null;
+        drawDots(width);
         paintDodge();
       }),
       () => dodge.stop(),

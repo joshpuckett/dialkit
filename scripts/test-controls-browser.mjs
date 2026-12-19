@@ -48,11 +48,17 @@ async function check(framework) {
       await fadeStart.press(expected === 0 ? 'Home' : 'End');
       if (expected === 0) await fadeEnd.press('Home');
       assert.deepEqual((await values()).fade, [expected, expected]);
+      // Keys spring the ends there; wait for the band to settle.
+      await page.waitForFunction(() => document.querySelector('.dialkit-range-row .dialkit-slider-fill').getBoundingClientRect().width === 0);
+      await page.waitForFunction(() => !document.querySelector('.dialkit-range-row').getAnimations().length);
+      await page.waitForTimeout(300);
       const [left, right, row] = await Promise.all([fadeStart.boundingBox(), fadeEnd.boundingBox(), track.boundingBox()]);
       assert.equal((await track.locator('.dialkit-slider-fill').boundingBox()).width, 0);
       assert.ok(Math.abs(right.x - left.x - 4) < 0.1);
       const center = (left.x + right.x + left.width) / 2;
-      assert.ok(Math.abs(center - row.x - row.width * expected / 100) <= 5.1);
+      // The pair straddles where a slider's handle stands at the value (handle-geometry.ts).
+      const sliderCentre = Math.max(6, row.width * expected / 100 + 15 * Math.min(expected, 100 - expected) / 100 - 7.5);
+      assert.ok(Math.abs(center - row.x - sliderCentre) <= 1.1, `${center - row.x} near ${sliderCentre}`);
       const box = dx < 0 ? left : right;
       const x = box.x + box.width / 2, y = box.y + box.height / 2;
       await page.mouse.move(x, y);

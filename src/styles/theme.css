@@ -514,8 +514,11 @@
 .dialkit-slider-active .dialkit-slider-hashmark {
   background: var(--dial-border-hover);
 }
+.dialkit-range-row:is(:hover, [data-dragging], :focus-within) .dialkit-slider-hashmark {
+  background: var(--dial-border-hover);
+}
 /* The handle sits on this dot: only the handle shows. */
-.dialkit-slider .dialkit-slider-hashmark[data-covered] {
+:is(.dialkit-slider, .dialkit-range-row) .dialkit-slider-hashmark[data-covered] {
   background: transparent;
   transition: none;
 }
@@ -3631,6 +3634,11 @@ svg.dialkit-glyph {
   opacity: 1;
   outline: 1.5px solid var(--dial-focus-ring);
   outline-offset: 2px;
+}
+/* As on a slider, the handles are faint at rest, as when they dodge text, and show
+   while the row is hovered, dragged or focused from the keyboard. */
+.dialkit-range-row:not(:hover, [data-dragging], :has(:focus-visible)) .dialkit-range-handle[role]::after {
+  opacity: .1;
 }
 @media (prefers-reduced-motion: reduce) {
   .dialkit-range-handle::after { transition: none; }

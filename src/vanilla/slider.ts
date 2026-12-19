@@ -29,15 +29,14 @@ const CLICK_THRESHOLD = 3;
 // text, the value's text or the lock icon while it shows.
 const SLIDER_HANDLE_CLEARANCE = 4;
 // The closest (px) that neighbouring steps may sit on the track and still get a dot each.
-const MIN_STEP_SPACING = 40;
-const HANDLE_REST_OPACITY = 0.3;
+export const MIN_STEP_SPACING = 40;
 const VALUE_EDIT_DELAY = 800;
 
 // The fill's one spring, for drags, clicks and keys: overdamped and snappy, so it
 // glides between values without overshoot (the same spring as mikkmartin.co's slider).
 export const FILL_SPRING = { stiffness: 2000, damping: 40, mass: 0.01 };
 // While dragging a stepped slider, the fill sits this far from its stop toward the pointer.
-const SNAP_PULL = 1 / 3;
+export const SNAP_PULL = 1 / 3;
 const MAX_DISCRETE_STEPS = 10;
 const HANDLE_HEIGHT_SPRING = { visualDuration: 0.2, bounce: 0.1 };
 const HANDLE_FADE = 'opacity 150ms ease-out';
@@ -192,9 +191,9 @@ export function mountSlider(host: HTMLElement, initial: SliderProps): Mounted<Sl
       shownActive = active;
       track.classList.toggle('dialkit-slider-active', active);
     }
-    // Shown at rest too, brighter while hovered and brighter still while dragged.
+    // Faint at rest, as when it dodges text; shown while hovered and brighter while dragged.
     const dodge = dodges();
-    const opacity = dodge ? 0.1 : dragging ? 0.9 : active ? 0.5 : HANDLE_REST_OPACITY;
+    const opacity = !active || dodge ? 0.1 : dragging ? 0.9 : 0.5;
     const height = dodge ? 0.75 : 1;
     if (opacity !== shownOpacity) {
       shownOpacity = opacity;
