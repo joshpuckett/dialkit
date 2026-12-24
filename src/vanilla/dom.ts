@@ -60,11 +60,11 @@ export function button(title: string, paths: string | readonly string[], onClick
 }
 
 type SizeListener = (width: number, height: number) => void;
-const sizeListeners = new WeakMap<Element, SizeListener>();
+const sizeListeners = new WeakMap<Element, Set<SizeListener>>();
 let sizeObserver: ResizeObserver | undefined;
 
 /**
- * Reports a node's border-box size once it is laid out and whenever it changes.
+ * Reports a node's border-box size once it is laid out and whenever it changes, to each of its listeners.
  * The size comes from the browser's own layout pass, so listening never forces
  * one; every caller shares a single observer.
  */
@@ -74,12 +74,25 @@ export function observeSize(node: Element, listener: SizeListener): () => void {
   sizeObserver ??= new ResizeObserver(entries => {
     for (const entry of entries) {
       const box = entry.borderBoxSize?.[0];
-      sizeListeners.get(entry.target)?.(box ? box.inlineSize : entry.contentRect.width, box ? box.blockSize : entry.contentRect.height);
+      const width = box ? box.inlineSize : entry.contentRect.width, height = box ? box.blockSize : entry.contentRect.height;
+      sizeListeners.get(entry.target)?.forEach(listener => listener(width, height));
     }
   });
-  sizeListeners.set(node, listener);
+  let listeners = sizeListeners.get(node);
+  if (!listeners)
+    sizeListeners.set(node, listeners = new Set());
+  // A node can have several listeners. Observing it again reports its size to them all,
+  // so a listener added later still hears the current size.
+  else
+    sizeObserver.unobserve(node);
+  listeners.add(listener);
   sizeObserver.observe(node);
   return () => {
+    // Already removed, or the node has since been observed afresh under a new set.
+    if (!listeners.delete(listener) || sizeListeners.get(node) !== listeners)
+      return;
+    if (listeners.size)
+      return;
     sizeListeners.delete(node);
     sizeObserver?.unobserve(node);
   };

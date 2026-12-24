@@ -5,6 +5,7 @@ import { gradientCSS, parseGradient } from '../src/gradient.ts';
 import { colorAt } from '../src/vanilla/gradient.ts';
 import { bounds, normalizeControl, stepAngle } from '../src/value-controls.ts';
 import { randomValue } from '../src/vanilla/randomize.ts';
+import { rangeHandle, rangeHit, sliderHandle, withRangeEnd } from '../src/vanilla/handle-geometry.ts';
 import { parseConfig } from '../src/store/config.ts';
 
 test('randomizing a group follows the authored bounds, tuple lengths and selection values', t => {
@@ -119,4 +120,43 @@ test('radial and angular fills preserve centers and interpolate missing stops', 
     'conic-gradient(from #abc, #222)', 'conic-gradient(#fff 270deg, #000 45deg)',
     'conic-gradient(at center, #111, #222 361deg)', 'linear-gradient(#abc 30deg, #222)',
   ]) assert.equal(parseGradient(css), undefined, css);
+});
+
+test('slider handles stand inside the fill, never closer than 6px to the start', () => {
+  assert.equal(sliderHandle(0).px(200), 6);
+  assert.equal(sliderHandle(50).px(200), 100);
+  assert.equal(sliderHandle(100).px(200), 192.5);
+  assert.equal(sliderHandle(2).px(200), 6);
+  assert.match(sliderHandle(0).css, /^max\(6px, /);
+});
+
+test('range handles stay ordered on the track, and a press on one finds it', () => {
+  for (const pair of [[0, 100], [20, 80], [50, 50], [0, 0], [100, 100]]) {
+    const [left, right] = [0, 1].map(i => rangeHandle(pair, i, 0, 100).px(225));
+    assert.ok(left >= 0 && right <= 225, `${pair} inside the track`);
+    assert.ok(left < right, `${pair} start before end`);
+  }
+  for (const index of [0, 1])
+    assert.equal(rangeHit([20, 80], 0, 100, 225, rangeHandle([20, 80], index, 0, 100).px(225)).index, index);
+});
+
+test('restoring one range end moves the other only when they would cross', () => {
+  assert.deepEqual(withRangeEnd([20, 80], 0, 10), [10, 80]);
+  assert.deepEqual(withRangeEnd([20, 80], 0, 90), [90, 90]);
+  assert.deepEqual(withRangeEnd([20, 80], 1, 10), [10, 10]);
+});
+
+test('a range end stands where a slider handle stands for the same value, even near the ends', () => {
+  const near = (a, b) => Math.abs(a - b) < 1e-9;
+  for (const v of [0, 2, 5, 20, 50, 80, 95, 98, 100]) {
+    const slider = sliderHandle(v).px(270);
+    // The other end far away, so the pills don't part.
+    if (v >= 50) assert.ok(near(rangeHandle([0, v], 1, 0, 100).px(270), slider), `end at ${v}`);
+    if (v <= 50) assert.ok(near(rangeHandle([v, 100], 0, 0, 100).px(270), slider), `start at ${v}`);
+  }
+  // A collapsed pair straddles the slider's handle, even at min.
+  for (const v of [0, 50, 100]) {
+    const [a, b] = [0, 1].map(i => rangeHandle([v, v], i, 0, 100).px(270));
+    assert.ok(near((a + b) / 2, sliderHandle(v).px(270)) && near(b - a, 4), `collapsed at ${v}`);
+  }
 });
