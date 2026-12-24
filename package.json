@@ -1,6 +1,6 @@
 {
   "name": "dialkit",
-  "version": "3.0.1",
+  "version": "3.0.2",
   "description": "Live controls for tuning interfaces in React, Solid, Svelte, Vue, Lit, and plain JavaScript",
   "type": "module",
   "sideEffects": [
