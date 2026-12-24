@@ -97,7 +97,7 @@ export function mountSpeedButton() {
     );
     if (!reduced()) {
       readout.animate(
-        { transform: ['translateY(4px)', 'translateY(-4px)'] },
+        { transform: ['translateY(4px)', 'translateY(0px)'] },
         {
           duration: 900,
           easing: 'cubic-bezier(.2,0,0,1)',
