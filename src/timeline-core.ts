@@ -1538,8 +1538,12 @@ export function normalizeTimelineValuesForCopy(
 
 export function formatClock(time: number, tenths = false): string {
   const safe = Math.max(0, time);
-  const minutes = Math.floor(safe / 60);
-  const seconds = safe - minutes * 60;
+  let minutes = Math.floor(safe / 60);
+  let seconds = safe - minutes * 60;
+  if (tenths && seconds.toFixed(1) === '60.0') {
+    minutes += 1;
+    seconds = 0;
+  }
   const secondsText = tenths
     ? seconds.toFixed(1).padStart(4, '0')
     : String(Math.floor(seconds)).padStart(2, '0');

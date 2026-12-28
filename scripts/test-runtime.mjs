@@ -5,7 +5,7 @@ import { createRenderer, nextTick, reactive } from 'vue';
 import { createPanelBinding, DialStore, resolveDialValues } from '../src/store/DialStore.ts';
 import { applyPanelToSource, createSourceApplyControl } from '../src/source-apply.ts';
 import { SOURCE_WRITER_KEY } from '../src/source-writer.ts';
-import { computeClipState, computeStaticTimeline, parseTimelineConfig } from '../src/timeline-core.ts';
+import { computeClipState, computeStaticTimeline, formatClock, parseTimelineConfig } from '../src/timeline-core.ts';
 import { TimelineStore } from '../src/store/TimelineStore.ts';
 import { createDialTimeline } from '../src/vanilla/createDialTimeline.ts';
 import { useDialKitController } from '../src/vue/useDialKit.ts';
@@ -748,4 +748,12 @@ test('Save changes writes and inserts cubic defaults without losing the editor d
   req.edits[0].value = 'M0 0 L10 10';
   const rejected = await applyToSource(req, host);
   assert.equal(rejected.results.find(r => r.path === 'a').status, 'skipped');
+});
+
+test('clock text with tenths carries into the next minute instead of showing 60 seconds', () => {
+  assert.equal(formatClock(59.96, true), '01:00.0');
+  assert.equal(formatClock(119.99, true), '02:00.0');
+  assert.equal(formatClock(59.94, true), '00:59.9');
+  assert.equal(formatClock(61.24, true), '01:01.2');
+  assert.equal(formatClock(59.96), '00:59');
 });
