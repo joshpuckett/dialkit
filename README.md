@@ -115,7 +115,7 @@ See the [interactive controls](https://dialkit.dev/#api) or the [API reference][
 
 ## Panels and versions
 
-The panel opens at the top right. Use `position` to move it or `mode="inline"` to embed it in your layout. Both the panel and timeline default to dark mode. Set `theme="light"` for light mode or `theme="system"` to follow the system preference.
+The panel opens at the top right. Use `position` to move it or `mode="inline"` to embed it in your layout. In inline mode, scrolling over the controls can scroll the surrounding page or container. Both the panel and timeline default to dark mode. Set `theme="light"` for light mode or `theme="system"` to follow the system preference.
 
 Pass options as the third argument to the hook or factory, or after the config in Lit.
 
