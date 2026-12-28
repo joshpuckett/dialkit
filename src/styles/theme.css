@@ -4573,6 +4573,10 @@ svg.dialkit-glyph {
 .dialkit-panel-controls > .dialkit-folder-content > .dialkit-folder-inner {
   overscroll-behavior-y: contain;
 }
+/* Let the scrollable host handle wheel input over an embedded panel. */
+.dialkit-panel[data-mode='inline'] .dialkit-panel-controls > .dialkit-folder-content > .dialkit-folder-inner {
+  overscroll-behavior-y: auto;
+}
 
 /* Native pickers are mounted beside the panel, under the same theme root. */
 .dialkit-root

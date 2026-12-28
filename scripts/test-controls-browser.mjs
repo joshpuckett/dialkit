@@ -374,7 +374,32 @@ async function check(framework) {
   }
 }
 
+async function checkInlineScroll() {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 1100 } });
+  page.setDefaultTimeout(5000);
+  try {
+    await page.goto(`${base}/react.html?inline&scroll`);
+    await page.addStyleTag({ content: '#app { height: 700px; width: 480px; overflow-y: auto; } #app > output, #app > img { display: none; }' });
+    await page.getByRole('slider', { name: 'Test slider 1', exact: true }).waitFor();
+    const body = page.locator('.dialkit-panel[data-mode="inline"] .dialkit-panel-controls > .dialkit-folder-content > .dialkit-folder-inner');
+    const host = page.locator('#app');
+    assert.ok(await host.evaluate(el => el.scrollTop === 0 && el.scrollHeight > el.clientHeight));
+    assert.ok(await body.evaluate(el => el.scrollHeight <= el.clientHeight + 1));
+
+    // A wheel over a control should scroll the host even when the controls don't overflow.
+    await body.locator(':scope > button.dialkit-button').first().hover();
+    assert.equal(await host.evaluate(el => el.scrollTop), 0);
+    await page.mouse.wheel(0, 240);
+    await page.waitForFunction(() => document.querySelector('#app').scrollTop > 0);
+    assert.equal(await body.evaluate(el => el.scrollTop), 0);
+    console.log('inline: wheel scrolls the host');
+  } finally {
+    await page.close();
+  }
+}
+
 try {
+  await checkInlineScroll();
   for (const framework of ['react', 'solid', 'vue', 'svelte', 'lit', 'vanilla']) await check(framework);
 } finally {
   await browser.close();
